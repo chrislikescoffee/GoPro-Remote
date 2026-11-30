@@ -1,0 +1,2411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Hero5 Remote — UI Prototype (?variant=A|B|C)</title>
+<!--
+  PROTOTYPE (THROWAWAY):
+  Three structurally different mobile UI variants of Hero5 Remote (Control + Viewfinder Placeholder +
+  Mode/Settings + Media Gallery + Connect), switchable via ?variant=A|B|C and a floating bottom bar.
+-->
+<style>
+  :root {
+    --page-bg: #07090d;
+    --page-surface: #11151d;
+    --page-border: #232a36;
+    --page-text: #e6edf7;
+    --page-muted: #8b98ae;
+
+    /* Phone Theme Tokens (Dark-First default) */
+    --bg: #0a0d12;
+    --surface: #131820;
+    --surface-2: #1b222d;
+    --surface-3: #242d3b;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: #f3f7fc;
+    --text-2: #9aa7bc;
+    --text-3: #637085;
+    --cyan: #00d4ff;
+    --cyan-dim: rgba(0, 212, 255, 0.14);
+    --cyan-border: rgba(0, 212, 255, 0.4);
+    --red: #ff3b4e;
+    --red-glow: rgba(255, 59, 78, 0.38);
+    --amber: #ffb020;
+    --green: #22d37a;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+
+  .phone-frame.light-mode {
+    --bg: #f4f6fa;
+    --surface: #ffffff;
+    --surface-2: #eef2f7;
+    --surface-3: #e2e8f0;
+    --border: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.18);
+    --text: #0f172a;
+    --text-2: #475569;
+    --text-3: #64748b;
+    --cyan: #0088cc;
+    --cyan-dim: rgba(0, 136, 204, 0.12);
+    --cyan-border: rgba(0, 136, 204, 0.4);
+    --shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: radial-gradient(circle at 20% 0%, #111b2a 0%, var(--page-bg) 60%);
+    color: var(--page-text);
+    min-height: 100vh;
+    padding: 20px 20px 92px;
+  }
+
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+  .workspace {
+    max-width: 1220px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 410px 1fr;
+    gap: 28px;
+    align-items: start;
+  }
+
+  @media (max-width: 920px) {
+    .workspace {
+      grid-template-columns: 1fr;
+      justify-items: center;
+    }
+  }
+
+  /* Android Device Frame */
+  .phone-shell {
+    width: 392px;
+    height: 812px;
+    border-radius: 42px;
+    padding: 10px;
+    background: linear-gradient(145deg, #2b3240, #12161e);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255,255,255,0.12);
+    position: sticky;
+    top: 20px;
+  }
+
+  .phone-frame {
+    width: 100%;
+    height: 100%;
+    border-radius: 34px;
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    user-select: none;
+  }
+
+  .android-status-bar {
+    height: 28px;
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+    background: var(--bg);
+    flex-shrink: 0;
+    z-index: 15;
+  }
+  .android-notch {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #020305;
+    border: 1px solid rgba(255,255,255,0.1);
+  }
+
+  .app-root {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Shared micro-components inside phone */
+  button {
+    font-family: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .pill.cyan { background: var(--cyan-dim); border-color: var(--cyan-border); color: var(--cyan); }
+  .pill.red { background: rgba(255, 59, 78, 0.16); border-color: rgba(255, 59, 78, 0.45); color: #ff6b7a; }
+  .pill.green { background: rgba(34, 211, 122, 0.14); border-color: rgba(34, 211, 122, 0.4); color: var(--green); }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .dot.green { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.red { background: var(--red); box-shadow: 0 0 8px var(--red); animation: pulse 1s infinite; }
+  .dot.amber { background: var(--amber); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.85); }
+  }
+
+  /* Viewfinder Placeholder Art */
+  .vf-stage {
+    position: relative;
+    background:
+      radial-gradient(circle at 50% 45%, rgba(0, 212, 255, 0.08), transparent 62%),
+      linear-gradient(180deg, #0d121a 0%, #070a0f 100%);
+    color: #e8f0fa;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .vf-stage.recording {
+    box-shadow: inset 0 0 0 2px var(--red);
+  }
+  .vf-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,0.04) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,0.04) 1px, transparent 1px);
+    background-size: 33.33% 33.33%;
+    pointer-events: none;
+  }
+  .vf-reticle {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border-color: rgba(255,255,255,0.28);
+    border-style: solid;
+    pointer-events: none;
+  }
+  .vf-reticle.tl { top: 10px; left: 10px; border-width: 2px 0 0 2px; }
+  .vf-reticle.tr { top: 10px; right: 10px; border-width: 2px 2px 0 0; }
+  .vf-reticle.bl { bottom: 10px; left: 10px; border-width: 0 0 2px 2px; }
+  .vf-reticle.br { bottom: 10px; right: 10px; border-width: 0 2px 2px 0; }
+
+  .vf-center {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 4px;
+    padding: 8px;
+  }
+  .vf-placeholder-tag {
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: 1px dashed rgba(0, 212, 255, 0.45);
+    color: #7ee7ff;
+    background: rgba(0, 212, 255, 0.08);
+  }
+
+  /* Shutter Button */
+  .shutter-ring {
+    width: 74px;
+    height: 74px;
+    border-radius: 50%;
+    border: 3px solid var(--text);
+    padding: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.12s;
+  }
+  .shutter-ring:active { transform: scale(0.94); }
+  .shutter-core {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: var(--red);
+    box-shadow: 0 0 22px var(--red-glow);
+    transition: all 0.16s ease;
+  }
+  .shutter-ring.photo .shutter-core { background: #ffffff; box-shadow: 0 0 18px rgba(255,255,255,0.28); }
+  .shutter-ring.recording .shutter-core {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+  }
+
+  /* Download Banner (Android Foreground Service Simulation) */
+  .dl-banner {
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--cyan-border);
+    padding: 8px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .dl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .dl-bar-bg {
+    height: 4px;
+    border-radius: 99px;
+    background: var(--surface-3);
+    overflow: hidden;
+  }
+  .dl-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--cyan), #4ef2b8);
+    transition: width 0.25s linear;
+  }
+
+  /* Media Thumbnail Visuals */
+  .thumb-art {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .thumb-art svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+  }
+  .saved-badge {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    background: rgba(10, 14, 20, 0.78);
+    color: var(--green);
+    border: 1px solid rgba(34, 211, 122, 0.5);
+    border-radius: 99px;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 2px 5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .stack-badge {
+    position: absolute;
+    top: 5px;
+    left: 5px;
+    background: rgba(10, 14, 20, 0.82);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.22);
+    border-radius: 6px;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 2px 5px;
+  }
+  .dur-badge {
+    position: absolute;
+    bottom: 5px;
+    right: 5px;
+    background: rgba(0, 0, 0, 0.75);
+    color: #fff;
+    border-radius: 4px;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 5px;
+  }
+  .select-check {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid #fff;
+    background: rgba(0,0,0,0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 800;
+    color: #061016;
+    z-index: 4;
+  }
+  .select-check.checked {
+    background: var(--cyan);
+    border-color: var(--cyan);
+  }
+
+  /* Scrollable content areas inside phone */
+  .scroll-y {
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--surface-3) transparent;
+  }
+
+  /* Modals / Sheets inside phone */
+  .phone-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.68);
+    backdrop-filter: blur(4px);
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+  .phone-overlay.center {
+    justify-content: center;
+    padding: 18px;
+  }
+  .sheet {
+    background: var(--surface);
+    border-top: 1px solid var(--border-strong);
+    border-radius: 22px 22px 0 0;
+    padding: 14px 16px 20px;
+    max-height: 82%;
+    overflow-y: auto;
+    box-shadow: 0 -10px 40px rgba(0,0,0,0.5);
+  }
+  .sheet-handle {
+    width: 38px;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--surface-3);
+    margin: 0 auto 12px;
+  }
+  .dialog-box {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 18px;
+    padding: 18px;
+    box-shadow: var(--shadow);
+  }
+
+  /* Toast inside phone */
+  .phone-toast {
+    position: absolute;
+    top: 38px;
+    left: 16px;
+    right: 16px;
+    background: rgba(16, 22, 32, 0.94);
+    color: #f3f7fc;
+    border: 1px solid var(--cyan-border);
+    border-radius: 12px;
+    padding: 9px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    z-index: 45;
+    text-align: center;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    pointer-events: none;
+  }
+
+  /* ---------------- VARIANT A SPECIFIC ---------------- */
+  .va-header {
+    padding: 8px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .va-bottom-nav {
+    height: 62px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 6px 12px;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .va-nav-btn {
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .va-nav-btn.active {
+    background: var(--cyan-dim);
+    color: var(--cyan);
+  }
+
+  /* ---------------- VARIANT B SPECIFIC ---------------- */
+  .vb-topbar {
+    padding: 6px 12px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--bg);
+  }
+  .vb-seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 3px;
+    flex: 1;
+  }
+  .vb-seg button {
+    padding: 7px 0;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--text-2);
+  }
+  .vb-seg button.active {
+    background: var(--cyan);
+    color: #04131c;
+  }
+  .vb-tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 9px 10px;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .vb-tile:hover { border-color: var(--cyan-border); }
+  .vb-tile.open { border-color: var(--cyan); background: var(--cyan-dim); }
+  .vb-tile.locked { opacity: 0.6; }
+  .vb-tile-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+  .vb-tile-label { font-size: 10px; color: var(--text-3); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+  .vb-tile-caret { font-size: 10px; color: var(--cyan); font-weight: 800; }
+  .vb-tile-val { font-size: 15px; font-weight: 800; color: var(--text); }
+
+  /* Variant B Slidable Mode Dial (no scrollbar, dynamic edge fades) */
+  .vb-dial-wrap {
+    position: relative;
+    overflow: hidden;
+  }
+  .vb-dial-track {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    cursor: grab;
+    touch-action: pan-x;
+    padding: 2px 0;
+  }
+  .vb-dial-track::-webkit-scrollbar { display: none; }
+  .vb-dial-track.dragging { cursor: grabbing; }
+  .vb-dial-fade {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 36px;
+    pointer-events: none;
+    z-index: 3;
+    transition: opacity 0.16s ease;
+  }
+  .vb-dial-fade.left {
+    left: 0;
+    background: linear-gradient(to right, var(--bg) 18%, transparent);
+  }
+  .vb-dial-fade.right {
+    right: 0;
+    background: linear-gradient(to left, var(--bg) 18%, transparent);
+  }
+
+  /* Selection box option button */
+  .param-opt-btn {
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 800;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .param-opt-btn:hover { border-color: var(--cyan-border); }
+  .param-opt-btn.selected {
+    border-color: var(--cyan);
+    background: var(--cyan-dim);
+    color: var(--cyan);
+  }
+
+  /* ---------------- VARIANT C SPECIFIC ---------------- */
+  .vc-rail-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    font-weight: 700;
+    gap: 2px;
+    color: var(--text-2);
+  }
+  .vc-rail-btn.active {
+    background: var(--cyan-dim);
+    border-color: var(--cyan);
+    color: var(--cyan);
+  }
+
+  /* ---------------- RIGHT PANEL: PROTOTYPE INSPECTOR ---------------- */
+  .inspector {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .panel-card {
+    background: var(--page-surface);
+    border: 1px solid var(--page-border);
+    border-radius: 16px;
+    padding: 18px 20px;
+  }
+  .proto-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #fbbf24;
+    background: rgba(251, 191, 36, 0.12);
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    padding: 4px 10px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+  }
+  .panel-card h1 {
+    font-size: 21px;
+    font-weight: 800;
+    margin-bottom: 6px;
+    letter-spacing: -0.02em;
+  }
+  .panel-card p {
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--page-muted);
+  }
+  .variant-thesis {
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: rgba(0, 212, 255, 0.07);
+    border: 1px solid rgba(0, 212, 255, 0.25);
+  }
+  .variant-thesis h2 {
+    font-size: 14px;
+    color: var(--cyan);
+    margin-bottom: 4px;
+  }
+  .variant-thesis ul {
+    margin-left: 16px;
+    margin-top: 6px;
+    font-size: 12.5px;
+    color: #cbd5e1;
+    line-height: 1.5;
+  }
+
+  .quick-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .q-btn {
+    padding: 7px 12px;
+    border-radius: 10px;
+    background: #1b2230;
+    border: 1px solid #2d3748;
+    font-size: 12px;
+    font-weight: 600;
+    color: #e2e8f0;
+  }
+  .q-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .q-btn.active { background: rgba(0,212,255,0.14); border-color: var(--cyan); color: var(--cyan); }
+
+  .state-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .state-item {
+    background: #0c1017;
+    border: 1px solid #1f2735;
+    border-radius: 10px;
+    padding: 9px 11px;
+  }
+  .state-k {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--page-muted);
+    margin-bottom: 3px;
+  }
+  .state-v {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #f1f5f9;
+  }
+  .state-log {
+    margin-top: 10px;
+    font-size: 12px;
+    color: #93c5fd;
+    background: #0c1017;
+    border: 1px solid #1f2735;
+    border-radius: 10px;
+    padding: 9px 11px;
+  }
+
+  /* ---------------- FLOATING PROTOTYPE SWITCHER BAR ---------------- */
+  .prototype-switcher {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 999px;
+    background: #f8fafc;
+    color: #0f172a;
+    border: 2px solid #0ea5e9;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55), 0 0 0 4px rgba(14, 165, 233, 0.22);
+  }
+  .prototype-switcher button {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #0f172a;
+    color: #ffffff;
+    font-size: 16px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.12s;
+  }
+  .prototype-switcher button:hover { background: #0284c7; }
+  .switcher-label {
+    min-width: 220px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    padding: 0 6px;
+  }
+  .switcher-hint {
+    font-size: 10px;
+    font-weight: 600;
+    color: #475569;
+    display: block;
+    margin-top: 1px;
+  }
+</style>
+</head>
+<body>
+
+<div class="workspace">
+  <!-- ANDROID DEVICE PREVIEW -->
+  <div class="phone-shell">
+    <div id="phoneFrame" class="phone-frame">
+      <div class="android-status-bar">
+        <span class="mono">10:30</span>
+        <div class="android-notch"></div>
+        <span class="mono">Wi-Fi · 84%</span>
+      </div>
+      <div id="appRoot" class="app-root"></div>
+    </div>
+  </div>
+
+  <!-- PROTOTYPE CONTEXT & LIVE STATE SURFACE -->
+  <div class="inspector">
+    <div class="panel-card">
+      <div class="proto-badge">Throwaway UI Prototype · ?variant=A|B|C</div>
+      <h1>Hero5 Remote — Layout Exploration</h1>
+      <p>
+        Question: <strong>What should the Hero5 Remote Android UI look like?</strong>
+        Flip between three structurally different layouts using the floating bar below (or <code>←</code> / <code>→</code> keys).
+        All three share the same live in-memory Hero 5 Black state—start recording, change settings, preview an LRV clip,
+        open a 30-photo Burst stack, or queue downloads, then switch variants to compare how each layout handles it.
+      </p>
+      <div id="variantThesis" class="variant-thesis"></div>
+    </div>
+
+    <div class="panel-card">
+      <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:#cbd5e1;">
+        Test Edge Cases Across Variants
+      </div>
+      <div class="quick-controls" id="quickControls"></div>
+    </div>
+
+    <div class="panel-card">
+      <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:#cbd5e1;">
+        Live Shared App State (Surfaced on Every Action &amp; Variant Switch)
+      </div>
+      <div class="state-grid" id="stateGrid"></div>
+      <div class="state-log mono" id="stateLog"></div>
+    </div>
+  </div>
+</div>
+
+<!-- FLOATING PROTOTYPE SWITCHER BAR (hidden in production builds) -->
+<div id="prototypeSwitcher" class="prototype-switcher" role="region" aria-label="Prototype Variant Switcher">
+  <button id="prevVariantBtn" title="Previous Variant (Left Arrow)">←</button>
+  <div class="switcher-label">
+    <span id="switcherTitle">A (Pro Cinema Deck)</span>
+    <span class="switcher-hint">Prototype Switcher · ← / → keys</span>
+  </div>
+  <button id="nextVariantBtn" title="Next Variant (Right Arrow)">→</button>
+</div>
+
+<script>
+// Production gate equivalent (maps to kReleaseMode in Flutter / NODE_ENV in web)
+const IS_PRODUCTION = false;
+
+const VARIANTS = [
+  {
+    key: 'A',
+    name: 'Pro Cinema Deck',
+    summary: 'Classic 2-tab camera companion (Control | Media) with a dedicated 16:9 framed viewfinder, bottom-sheet settings drawer, centered red shutter button, and a dense 3-column date-grouped media grid.',
+    bullets: [
+      'Navigation: Bottom tab bar (Control / Media) + header connection pill',
+      'Settings: Compact spec pill ("4K · 30fps · Wide") opens a Material 3 bottom sheet',
+      'Media: High-density 3-column grid with multi-select Action Dock at the bottom'
+    ]
+  },
+  {
+    key: 'B',
+    name: 'One-Handed Action Cockpit',
+    summary: 'Thumb-first outdoor layout with zero bottom tabs: edge-to-edge telemetry viewfinder above direct parameter tiles (tap to open a focused selection box), a scrollbar-free slidable mode dial with edge fades, wide split-bar shutter, and 2-column rich media cards with 1-tap Save.',
+    bullets: [
+      'Navigation: Top CAMERA / MEDIA segmented pill — frees the entire bottom for big controls',
+      'Settings: Inline bento tiles (RES / FPS / FOV / INT) open a 1-tap selection box',
+      'Mode Dial: Drag-slidable strip with dynamic left/right fades (no fade at extreme ends)',
+      'Media: Bigger 2-column cards with metadata + instant 1-tap Save button on each card'
+    ]
+  },
+  {
+    key: 'C',
+    name: 'Unified Workspace',
+    summary: 'Single continuous surface with no tab switching: hardware-inspired side rails flank an expandable viewfinder above a persistent swipe-up SD Card filmstrip/timeline, keeping a pinned Mini Remote bar live even while browsing media.',
+    bullets: [
+      'Navigation: Zero tabs — slide Media sheet up/down while camera controls stay pinned',
+      'Settings: Camera-body vertical left/right rails + inline collapsible settings strip',
+      'Media: Recent filmstrip directly under controls; expanded view is a detailed timeline list'
+    ]
+  }
+];
+
+const MODES = {
+  video: {
+    label: 'Video',
+    short: 'VID',
+    submodes: ['Video', 'Time Lapse Video', 'Video+Photo', 'Looping']
+  },
+  photo: {
+    label: 'Photo',
+    short: 'PHO',
+    submodes: ['Photo', 'Night Photo']
+  },
+  multishot: {
+    label: 'Multi-Shot',
+    short: 'MLT',
+    submodes: ['Burst', 'Time Lapse Photo', 'Night Lapse']
+  }
+};
+
+const SETTINGS_OPTIONS = {
+  resolution: ['4K', '2.7K', '1440p', '1080p'],
+  fps: ['24', '30', '60', '120'],
+  fov: ['Wide', 'SuperView', 'Linear', 'Medium'],
+  interval: ['0.5s', '1s', '2s', '5s', '10s', '30s', '60s']
+};
+
+const PARAM_META = {
+  resolution: { title: 'Video Resolution', subtitle: 'Select capture resolution for HERO5 Black', format: v => v },
+  fps: { title: 'Frame Rate (FPS)', subtitle: 'Higher FPS allows smoother slow-motion playback', format: v => `${v} fps` },
+  fov: { title: 'Field of View (FOV)', subtitle: 'Adjust lens angle and distortion profile', format: v => v },
+  interval: { title: 'Time Lapse Interval', subtitle: 'Time between each captured frame', format: v => `Every ${v}` }
+};
+
+function createInitialMedia() {
+  return [
+    {
+      id: 'GOPR0142.MP4',
+      dateGroup: 'Today',
+      time: '10:12 AM',
+      type: 'video',
+      title: 'GOPR0142.MP4',
+      duration: '02:14',
+      sizeMB: 1120,
+      hasLrv: true,
+      saved: true,
+      palette: ['#0f4c75', '#3282b8', '#bbe1fa', '#1b262c'],
+      scene: 'coast',
+      items: null
+    },
+    {
+      id: 'GOPR0141_STACK',
+      dateGroup: 'Today',
+      time: '09:35 AM',
+      type: 'video',
+      title: 'GOPR0141.MP4',
+      duration: '24:18',
+      sizeMB: 11400,
+      hasLrv: true,
+      saved: false,
+      stackType: 'chapters',
+      countLabel: '3 clips',
+      palette: ['#1e3a2f', '#3b7a57', '#a8d5ba', '#102018'],
+      scene: 'trail',
+      items: [
+        { id: 'GOPR0141.MP4', label: 'Chapter 1 · 08:50', sizeMB: 3980, saved: false },
+        { id: 'GP010141.MP4', label: 'Chapter 2 · 08:50', sizeMB: 3980, saved: false },
+        { id: 'GP020141.MP4', label: 'Chapter 3 · 06:38', sizeMB: 3440, saved: false }
+      ]
+    },
+    {
+      id: 'G0010138_BURST',
+      dateGroup: 'Today',
+      time: '08:48 AM',
+      type: 'photo',
+      title: 'G0010138.JPG',
+      duration: null,
+      sizeMB: 142,
+      hasLrv: false,
+      saved: false,
+      stackType: 'burst',
+      countLabel: '30 photos',
+      palette: ['#7c2d12', '#ea580c', '#fed7aa', '#29150e'],
+      scene: 'jump',
+      items: Array.from({ length: 6 }, (_, i) => ({
+        id: `G001013${i + 8}.JPG`,
+        label: `Burst Frame #${i + 1} (of 30)`,
+        sizeMB: 4.7,
+        saved: i === 0
+      }))
+    },
+    {
+      id: 'GOPR0135.JPG',
+      dateGroup: 'Yesterday',
+      time: '07:54 PM',
+      type: 'photo',
+      title: 'GOPR0135.JPG',
+      duration: null,
+      sizeMB: 4.8,
+      hasLrv: false,
+      saved: true,
+      palette: ['#1e1b4b', '#4338ca', '#c7d2fe', '#09081a'],
+      scene: 'night',
+      items: null
+    },
+    {
+      id: 'G0020115_TL',
+      dateGroup: 'Yesterday',
+      time: '05:20 PM',
+      type: 'photo',
+      title: 'G0020115.JPG',
+      duration: null,
+      sizeMB: 840,
+      hasLrv: false,
+      saved: false,
+      stackType: 'timelapse',
+      countLabel: '180 photos',
+      palette: ['#581c87', '#db2777', '#fbcfe8', '#1f0b2e'],
+      scene: 'sunset',
+      items: Array.from({ length: 5 }, (_, i) => ({
+        id: `G00201${15 + i}.JPG`,
+        label: `Time Lapse #${(i + 1) * 36} (of 180)`,
+        sizeMB: 4.6,
+        saved: false
+      }))
+    },
+    {
+      id: 'GOPR0129.MP4',
+      dateGroup: 'Nov 28',
+      time: '02:10 PM',
+      type: 'video',
+      title: 'GOPR0129.MP4',
+      duration: '00:47',
+      sizeMB: 285,
+      hasLrv: true,
+      saved: false,
+      palette: ['#064e3b', '#0d9488', '#99f6e4', '#042f2e'],
+      scene: 'surf',
+      items: null
+    }
+  ];
+}
+
+// Shared In-Memory State (persists across variant switches!)
+const state = {
+  variant: 'A',
+  lightMode: false,
+  connection: 'connected', // 'connected' | 'disconnected' | 'connecting'
+  connectStep: '',
+  demoMode: true,
+  cameraName: 'HERO5 Black · GP2491',
+  battery: 78,
+  sdFreeGB: 41.2,
+  sdVideoRem: '1h 48m',
+  sdPhotoRem: 4210,
+
+  activeTab: 'control', // 'control' | 'media' (for A & B)
+  vbDialScrollLeft: 0, // preserves Variant B mode dial slide offset
+  vcGalleryExpanded: false, // for Variant C slide-up workspace
+  vcSettingsOpen: false, // for Variant C inline settings
+
+  mode: 'video',
+  submode: 'Video',
+  settings: {
+    resolution: '4K',
+    fps: '30',
+    fov: 'Wide',
+    interval: '2s'
+  },
+
+  recording: false,
+  recSeconds: 0,
+  hilights: 0,
+
+  mediaFilter: 'all', // 'all' | 'video' | 'photo'
+  media: createInitialMedia(),
+  selectMode: false,
+  selectedIds: [],
+
+  // Active Foreground Download Service simulation
+  downloadQueue: [], // [{ id, title, progress }]
+
+  // Active modals/sheets inside the phone
+  sheet: null, // null | 'settings' | 'paramPicker' | 'camera' | 'deleteConfirm' | 'viewer' | 'stack'
+  activeParamKey: null,
+  activeMediaId: null,
+  viewerZoomed: false,
+  viewerPlaying: false,
+  viewerProgress: 28,
+
+  toast: null,
+  lastAction: 'Initialized Hero5 Remote UI Prototype'
+};
+
+let recTimerHandle = null;
+let dlTimerHandle = null;
+let toastTimerHandle = null;
+
+function formatTimer(sec) {
+  const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+  const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return `${h}:${m}:${s}`;
+}
+
+function formatSize(mb) {
+  return mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+}
+
+function showToast(msg) {
+  state.toast = msg;
+  clearTimeout(toastTimerHandle);
+  toastTimerHandle = setTimeout(() => {
+    state.toast = null;
+    render();
+  }, 2400);
+}
+
+function recordAction(msg) {
+  state.lastAction = msg;
+}
+
+function isTimeLapseSubmode() {
+  return state.submode.includes('Time Lapse') || state.submode.includes('Night Lapse');
+}
+
+function renderThumbSvg(item) {
+  const [c1, c2, c3, c4] = item.palette;
+  const shapes = {
+    coast: `<path d="M0 78 Q40 60 80 72 T160 66 L160 110 L0 110 Z" fill="${c4}" opacity="0.88"/><circle cx="122" cy="28" r="14" fill="${c3}" opacity="0.75"/>`,
+    trail: `<polygon points="0,110 48,38 96,110" fill="${c4}" opacity="0.9"/><polygon points="62,110 116,28 165,110" fill="${c1}" opacity="0.95"/>`,
+    jump: `<circle cx="42" cy="30" r="18" fill="${c3}" opacity="0.8"/><path d="M0 88 Q80 42 160 84 L160 110 L0 110 Z" fill="${c4}"/>`,
+    night: `<circle cx="32" cy="24" r="2" fill="#fff"/><circle cx="88" cy="18" r="1.6" fill="#fff"/><circle cx="126" cy="32" r="2.2" fill="#fff"/><circle cx="62" cy="40" r="1.4" fill="#fff"/><path d="M0 82 Q75 68 160 80 L160 110 L0 110 Z" fill="${c4}"/>`,
+    sunset: `<circle cx="80" cy="64" r="22" fill="${c3}" opacity="0.85"/><rect x="0" y="72" width="160" height="38" fill="${c4}" opacity="0.85"/>`,
+    surf: `<path d="M0 72 Q35 45 75 68 T160 62 L160 110 L0 110 Z" fill="${c3}" opacity="0.35"/><path d="M0 84 Q50 68 100 84 T160 80 L160 110 L0 110 Z" fill="${c4}"/>`
+  };
+  return `
+    <svg viewBox="0 0 160 110" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="g_${item.id}" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="${c1}" />
+          <stop offset="100%" stop-color="${c2}" />
+        </linearGradient>
+      </defs>
+      <rect width="160" height="110" fill="url(#g_${item.id})" />
+      ${shapes[item.scene] || ''}
+    </svg>
+  `;
+}
+
+// ---------------- ACTIONS ----------------
+function setMode(modeKey) {
+  if (state.recording) {
+    showToast('Stop recording before changing mode');
+    return;
+  }
+  state.mode = modeKey;
+  state.submode = MODES[modeKey].submodes[0];
+  recordAction(`Mode → ${MODES[modeKey].label} (${state.submode})`);
+  render();
+}
+
+function setSubmode(sub) {
+  if (state.recording) {
+    showToast('Stop recording before changing sub-mode');
+    return;
+  }
+  // Allow direct flat selection (used in Variant B dial)
+  for (const [k, def] of Object.entries(MODES)) {
+    if (def.submodes.includes(sub)) {
+      state.mode = k;
+      state.submode = sub;
+      break;
+    }
+  }
+  recordAction(`Sub-mode → ${state.submode}`);
+  render();
+}
+
+function setSetting(key, val) {
+  state.settings[key] = val;
+  recordAction(`Setting ${key.toUpperCase()} → ${val}`);
+  render();
+}
+
+function openParamPicker(key) {
+  if (state.recording) {
+    showToast('Stop recording before changing settings');
+    return;
+  }
+  state.activeParamKey = key;
+  state.sheet = 'paramPicker';
+  recordAction(`Opened ${key.toUpperCase()} selection box`);
+  render();
+}
+
+function selectParamOption(key, val) {
+  state.settings[key] = val;
+  state.sheet = null;
+  state.activeParamKey = null;
+  recordAction(`Selected ${key.toUpperCase()} → ${val}`);
+  render();
+}
+
+function cycleSetting(key) {
+  const opts = SETTINGS_OPTIONS[key];
+  const next = opts[(opts.indexOf(state.settings[key]) + 1) % opts.length];
+  setSetting(key, next);
+}
+
+function triggerShutter() {
+  if (state.connection !== 'connected') return;
+  if (state.mode === 'photo' || state.submode === 'Burst') {
+    const newId = `GOPR0${Math.floor(150 + Math.random() * 800)}.JPG`;
+    state.media.unshift({
+      id: newId,
+      dateGroup: 'Today',
+      time: 'Just now',
+      type: 'photo',
+      title: newId,
+      duration: null,
+      sizeMB: state.submode === 'Burst' ? 140 : 4.9,
+      hasLrv: false,
+      saved: false,
+      stackType: state.submode === 'Burst' ? 'burst' : null,
+      countLabel: state.submode === 'Burst' ? '30 photos' : null,
+      palette: ['#0e7490', '#22d3ee', '#cffafe', '#083344'],
+      scene: 'coast',
+      items: state.submode === 'Burst'
+        ? Array.from({ length: 5 }, (_, i) => ({ id: `${newId}_${i+1}`, label: `Burst Frame #${i+1}`, sizeMB: 4.7, saved: false }))
+        : null
+    });
+    state.sdPhotoRem = Math.max(0, state.sdPhotoRem - (state.submode === 'Burst' ? 30 : 1));
+    showToast(`Captured ${state.submode}! Added to SD card`);
+    recordAction(`Shutter (${state.submode}) → saved ${newId} to SD`);
+    render();
+    return;
+  }
+
+  if (!state.recording) {
+    state.recording = true;
+    state.recSeconds = 0;
+    state.hilights = 0;
+    recTimerHandle = setInterval(() => {
+      state.recSeconds += 1;
+      render();
+    }, 1000);
+    recordAction(`Started recording (${state.submode} · ${state.settings.resolution}/${state.settings.fps})`);
+  } else {
+    state.recording = false;
+    clearInterval(recTimerHandle);
+    const dur = formatTimer(state.recSeconds).slice(3);
+    const newId = `GOPR0${Math.floor(150 + Math.random() * 800)}.MP4`;
+    state.media.unshift({
+      id: newId,
+      dateGroup: 'Today',
+      time: 'Just now',
+      type: 'video',
+      title: newId,
+      duration: dur,
+      sizeMB: Math.max(18, state.recSeconds * 9),
+      hasLrv: true,
+      saved: false,
+      palette: ['#1d4ed8', '#38bdf8', '#e0f2fe', '#0f172a'],
+      scene: 'surf',
+      items: null
+    });
+    showToast(`Saved ${newId} (${dur}) to GoPro SD`);
+    recordAction(`Stopped recording after ${dur} (${state.hilights} HiLights)`);
+    state.recSeconds = 0;
+  }
+  render();
+}
+
+function addHiLight() {
+  if (!state.recording) {
+    showToast('HiLight tags can be added while recording');
+    return;
+  }
+  state.hilights += 1;
+  showToast(`HiLight Tag #${state.hilights} added at ${formatTimer(state.recSeconds)}`);
+  recordAction(`Added HiLight tag #${state.hilights}`);
+  render();
+}
+
+function locateCamera() {
+  showToast('Beeping HERO5 Black… (Locate active)');
+  recordAction('Sent Locate / Beep command');
+  render();
+}
+
+function sleepCamera() {
+  if (state.recording) triggerShutter();
+  state.connection = 'disconnected';
+  state.sheet = null;
+  showToast('HERO5 Black put to sleep (BLE wake ready)');
+  recordAction('Camera powered to Sleep → returned to Connect screen');
+  render();
+}
+
+function startBleWifiConnect(isDemo = false) {
+  state.demoMode = isDemo;
+  if (isDemo) {
+    state.connection = 'connected';
+    state.connectStep = '';
+    showToast('Connected to Simulated HERO5 Black');
+    recordAction('Started Demo Camera mode');
+    render();
+    return;
+  }
+  state.connection = 'connecting';
+  state.connectStep = 'Waking HERO5 via BLE…';
+  recordAction('BLE wake → reading Wi-Fi credentials…');
+  render();
+  setTimeout(() => {
+    if (state.connection !== 'connecting') return;
+    state.connectStep = 'Enabling GoPro Wi-Fi AP & joining…';
+    render();
+    setTimeout(() => {
+      if (state.connection !== 'connecting') return;
+      state.connection = 'connected';
+      state.connectStep = '';
+      showToast('Connected via Wi-Fi (10.5.5.9 bound)');
+      recordAction('BLE + Wi-Fi handoff complete');
+      render();
+    }, 900);
+  }, 850);
+}
+
+function queueDownload(ids) {
+  const toAdd = ids
+    .map(id => state.media.find(m => m.id === id))
+    .filter(Boolean)
+    .filter(m => !state.downloadQueue.some(q => q.id === m.id));
+
+  if (!toAdd.length) {
+    showToast('Already queued for download');
+    return;
+  }
+  toAdd.forEach(item => {
+    state.downloadQueue.push({
+      id: item.id,
+      title: item.countLabel ? `${item.title} (${item.countLabel})` : item.title,
+      progress: 8
+    });
+  });
+  state.selectMode = false;
+  state.selectedIds = [];
+  showToast(`Downloading ${toAdd.length} item(s) to Gallery/GoPro…`);
+  recordAction(`Queued ${toAdd.length} download(s) via Foreground Service`);
+  ensureDownloadTicker();
+  render();
+}
+
+function ensureDownloadTicker() {
+  if (dlTimerHandle) return;
+  dlTimerHandle = setInterval(() => {
+    if (!state.downloadQueue.length) {
+      clearInterval(dlTimerHandle);
+      dlTimerHandle = null;
+      return;
+    }
+    const active = state.downloadQueue[0];
+    active.progress += 22;
+    if (active.progress >= 100) {
+      const done = state.downloadQueue.shift();
+      const target = state.media.find(m => m.id === done.id);
+      if (target) {
+        target.saved = true;
+        if (target.items) target.items.forEach(sub => (sub.saved = true));
+      }
+      showToast(`Saved ${done.title} to Phone Gallery (GoPro)`);
+      recordAction(`Completed download → ${done.title} marked Saved`);
+    }
+    render();
+  }, 600);
+}
+
+function toggleSelect(id) {
+  if (!state.selectMode) state.selectMode = true;
+  if (state.selectedIds.includes(id)) {
+    state.selectedIds = state.selectedIds.filter(x => x !== id);
+    if (!state.selectedIds.length) state.selectMode = false;
+  } else {
+    state.selectedIds.push(id);
+  }
+  recordAction(`Selected ${state.selectedIds.length} media item(s)`);
+  render();
+}
+
+function openMediaItem(id) {
+  if (state.selectMode) {
+    toggleSelect(id);
+    return;
+  }
+  const item = state.media.find(m => m.id === id);
+  if (!item) return;
+  state.activeMediaId = id;
+  state.viewerZoomed = false;
+  state.viewerPlaying = item.type === 'video';
+  state.sheet = item.items ? 'stack' : 'viewer';
+  recordAction(`Opened ${item.items ? 'stack' : item.type}: ${item.title}`);
+  render();
+}
+
+function confirmDeleteSelected(ids) {
+  state.pendingDeleteIds = ids;
+  state.sheet = 'deleteConfirm';
+  render();
+}
+
+function executeDelete() {
+  const ids = state.pendingDeleteIds || [];
+  state.media = state.media.filter(m => !ids.includes(m.id));
+  state.selectedIds = [];
+  state.selectMode = false;
+  state.pendingDeleteIds = [];
+  state.sheet = null;
+  showToast(`Deleted ${ids.length} item(s) from GoPro SD`);
+  recordAction(`Deleted ${ids.length} item(s) from GoPro SD card`);
+  render();
+}
+
+function getFilteredMedia() {
+  return state.media.filter(m => state.mediaFilter === 'all' || m.type === state.mediaFilter);
+}
+
+function groupByDate(list) {
+  const groups = {};
+  list.forEach(item => {
+    (groups[item.dateGroup] = groups[item.dateGroup] || []).push(item);
+  });
+  return Object.entries(groups);
+}
+
+// ---------------- SHARED SCREENS / OVERLAYS ----------------
+function renderConnectScreen() {
+  const busy = state.connection === 'connecting';
+  return `
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:24px 20px 26px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div style="font-size:16px;font-weight:800;letter-spacing:-0.02em;">Hero5 Remote</div>
+        <button class="pill" onclick="toggleTheme()">${state.lightMode ? '🌙 Dark' : '☀️ Light'}</button>
+      </div>
+
+      <div style="text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px;">
+        <div style="width:94px;height:70px;border-radius:16px;background:var(--surface-2);border:2px solid var(--border-strong);display:flex;align-items:center;justify-content:space-around;padding:0 10px;box-shadow:var(--shadow);">
+          <div style="width:28px;height:28px;border-radius:6px;background:var(--surface-3);border:1px solid var(--border);"></div>
+          <div style="width:32px;height:32px;border-radius:50%;background:#06090f;border:3px solid #3c485c;box-shadow:inset 0 0 8px rgba(0,212,255,0.4);"></div>
+        </div>
+        <div>
+          <div style="font-size:20px;font-weight:800;">${state.cameraName}</div>
+          <div style="font-size:12.5px;color:var(--text-2);margin-top:4px;">
+            ${busy ? state.connectStep : 'Remembered camera · Ready for BLE wake & Wi-Fi handoff'}
+          </div>
+        </div>
+
+        <button ${busy ? 'disabled' : ''} onclick="startBleWifiConnect(false)"
+          style="width:100%;padding:14px;border-radius:14px;background:var(--cyan);color:#04131c;font-weight:800;font-size:14px;box-shadow:0 8px 24px rgba(0,212,255,0.28);">
+          ${busy ? '⏳ Connecting…' : '⚡ Wake & Connect Camera'}
+        </button>
+
+        <button ${busy ? 'disabled' : ''} onclick="startBleWifiConnect(false)"
+          style="width:100%;padding:11px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);font-weight:700;font-size:12.5px;color:var(--text);">
+          📶 Already on GoPro Wi-Fi (Manual Fallback)
+        </button>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button onclick="startBleWifiConnect(true)"
+          style="width:100%;padding:11px;border-radius:12px;background:var(--cyan-dim);border:1px dashed var(--cyan-border);color:var(--cyan);font-weight:700;font-size:12.5px;">
+          🧪 Try Demo Camera (Simulated HERO5)
+        </button>
+        <div style="text-align:center;font-size:11px;color:var(--text-3);">
+          Saved photos &amp; videos live in your phone's Gallery (GoPro album)
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderDownloadBanner() {
+  if (!state.downloadQueue.length) return '';
+  const active = state.downloadQueue[0];
+  return `
+    <div class="dl-banner">
+      <div class="dl-row">
+        <span>⬇ Saving ${active.title} ${state.downloadQueue.length > 1 ? `(+${state.downloadQueue.length - 1} queued)` : ''}</span>
+        <span class="mono" style="color:var(--cyan);">${Math.min(100, active.progress)}%</span>
+      </div>
+      <div class="dl-bar-bg"><div class="dl-bar-fill" style="width:${Math.min(100, active.progress)}%"></div></div>
+      <div style="font-size:10px;color:var(--text-3);">Android Foreground Service · Safe to lock screen</div>
+    </div>
+  `;
+}
+
+function renderSharedModals() {
+  if (!state.sheet) return '';
+
+  if (state.sheet === 'paramPicker' && state.activeParamKey) {
+    const key = state.activeParamKey;
+    const meta = PARAM_META[key];
+    const opts = SETTINGS_OPTIONS[key] || [];
+    const current = state.settings[key];
+    return `
+      <div class="phone-overlay center" onclick="if(event.target===this){state.sheet=null;state.activeParamKey=null;render();}">
+        <div class="dialog-box" style="width:100%;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px;">
+            <div>
+              <div style="font-size:15px;font-weight:800;">${meta.title}</div>
+              <div style="font-size:11.5px;color:var(--text-2);margin-top:2px;">${meta.subtitle}</div>
+            </div>
+            <button class="pill" onclick="state.sheet=null;state.activeParamKey=null;render();">✕</button>
+          </div>
+          <div style="display:grid;grid-template-columns:${opts.length > 4 ? '1fr 1fr' : '1fr'};gap:8px;">
+            ${opts.map(opt => {
+              const isSelected = current === opt;
+              return `
+                <button class="param-opt-btn ${isSelected ? 'selected' : ''}" onclick="selectParamOption('${key}','${opt}')">
+                  <span class="mono">${meta.format(opt)}</span>
+                  <span style="font-size:13px;">${isSelected ? '✓' : ''}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.sheet === 'settings') {
+    const showInterval = isTimeLapseSubmode();
+    const row = (label, key) => `
+      <div style="margin-bottom:14px;">
+        <div style="font-size:11px;font-weight:700;color:var(--text-2);text-transform:uppercase;margin-bottom:6px;">${label}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          ${SETTINGS_OPTIONS[key].map(opt => `
+            <button onclick="setSetting('${key}','${opt}')"
+              style="padding:8px 12px;border-radius:10px;font-size:12.5px;font-weight:700;border:1px solid ${state.settings[key] === opt ? 'var(--cyan)' : 'var(--border)'};background:${state.settings[key] === opt ? 'var(--cyan-dim)' : 'var(--surface-2)'};color:${state.settings[key] === opt ? 'var(--cyan)' : 'var(--text)'};">
+              ${opt}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
+    return `
+      <div class="phone-overlay" onclick="if(event.target===this){state.sheet=null;render();}">
+        <div class="sheet">
+          <div class="sheet-handle"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <div style="font-size:15px;font-weight:800;">${state.submode} Settings</div>
+            <button class="pill" onclick="state.sheet=null;render();">Done</button>
+          </div>
+          ${state.mode === 'video' ? row('Resolution', 'resolution') : ''}
+          ${state.mode === 'video' && !showInterval ? row('Frame Rate (FPS)', 'fps') : ''}
+          ${row('Field of View (FOV)', 'fov')}
+          ${showInterval ? row('Time Lapse Interval', 'interval') : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.sheet === 'camera') {
+    return `
+      <div class="phone-overlay" onclick="if(event.target===this){state.sheet=null;render();}">
+        <div class="sheet">
+          <div class="sheet-handle"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <div>
+              <div style="font-size:15px;font-weight:800;">${state.cameraName}</div>
+              <div style="font-size:11.5px;color:var(--text-2);">Wi-Fi 10.5.5.9 bound · ${state.demoMode ? 'Demo Mode' : 'Live BLE+Wi-Fi'}</div>
+            </div>
+            <button class="pill" onclick="state.sheet=null;render();">Close</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;">
+            <div style="padding:10px;border-radius:12px;background:var(--surface-2);">
+              <div style="font-size:10px;color:var(--text-3);font-weight:700;">BATTERY</div>
+              <div style="font-size:16px;font-weight:800;margin-top:2px;">🔋 ${state.battery}%</div>
+            </div>
+            <div style="padding:10px;border-radius:12px;background:var(--surface-2);">
+              <div style="font-size:10px;color:var(--text-3);font-weight:700;">SD CARD FREE</div>
+              <div style="font-size:16px;font-weight:800;margin-top:2px;">💾 ${state.sdFreeGB} GB</div>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <button onclick="locateCamera()" style="padding:11px 12px;border-radius:12px;background:var(--surface-2);text-align:left;font-weight:700;font-size:13px;">🔔 Locate Camera (Beep)</button>
+            <button onclick="toggleTheme()" style="padding:11px 12px;border-radius:12px;background:var(--surface-2);text-align:left;font-weight:700;font-size:13px;">${state.lightMode ? '🌙 Switch to Dark Theme' : '☀️ Switch to Light Theme'}</button>
+            <button onclick="sleepCamera()" style="padding:11px 12px;border-radius:12px;background:rgba(255,59,78,0.14);color:#ff6b7a;text-align:left;font-weight:700;font-size:13px;">⏻ Sleep / Power Off Camera</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.sheet === 'deleteConfirm') {
+    const count = (state.pendingDeleteIds || []).length;
+    return `
+      <div class="phone-overlay center">
+        <div class="dialog-box">
+          <div style="font-size:16px;font-weight:800;margin-bottom:6px;">Delete from GoPro SD Card?</div>
+          <div style="font-size:13px;color:var(--text-2);line-height:1.45;margin-bottom:16px;">
+            This permanently removes <strong>${count} item${count > 1 ? 's' : ''}</strong> from your HERO5 Black's SD card. Copies already saved to your phone Gallery won't be touched.
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button onclick="state.sheet=null;render();" style="padding:9px 14px;border-radius:10px;background:var(--surface-2);font-weight:700;font-size:12.5px;">Cancel</button>
+            <button onclick="executeDelete()" style="padding:9px 14px;border-radius:10px;background:var(--red);color:#fff;font-weight:800;font-size:12.5px;">Delete Permanently</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.sheet === 'viewer') {
+    const item = state.media.find(m => m.id === state.activeMediaId);
+    if (!item) return '';
+    return `
+      <div class="phone-overlay" style="background:#05070a;justify-content:space-between;padding:12px 14px 18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <button class="pill" onclick="state.sheet=null;render();">← Back</button>
+          <div style="text-align:center;">
+            <div style="font-size:12.5px;font-weight:800;color:#fff;">${item.title}</div>
+            <div style="font-size:10.5px;color:#94a3b8;">${formatSize(item.sizeMB)} ${item.hasLrv ? '· Streaming .LRV Proxy' : '· 12MP Photo'}</div>
+          </div>
+          ${item.saved ? '<span class="pill green">✓ Saved</span>' : '<span class="pill">SD Only</span>'}
+        </div>
+
+        <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:16px 0;">
+          <div onclick="if('${item.type}'==='photo'){state.viewerZoomed=!state.viewerZoomed;render();}"
+            style="width:100%;aspect-ratio:16/10;border-radius:14px;overflow:hidden;position:relative;border:1px solid rgba(255,255,255,0.14);transform:${state.viewerZoomed ? 'scale(1.38)' : 'scale(1)'};transition:transform 0.2s;">
+            ${renderThumbSvg(item)}
+            ${item.type === 'video' ? `
+              <div style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:10px;background:linear-gradient(180deg,rgba(0,0,0,0.35),transparent 40%,rgba(0,0,0,0.65));">
+                <div style="display:flex;justify-content:flex-end;"><span class="pill cyan">LRV Fast Proxy</span></div>
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <button onclick="state.viewerPlaying=!state.viewerPlaying;render();" style="width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,0.75);color:#fff;font-size:13px;">${state.viewerPlaying ? '⏸' : '▶'}</button>
+                  <div style="flex:1;height:4px;background:rgba(255,255,255,0.28);border-radius:99px;overflow:hidden;">
+                    <div style="width:${state.viewerProgress}%;height:100%;background:var(--cyan);"></div>
+                  </div>
+                  <span class="mono" style="font-size:10.5px;color:#fff;">${item.duration}</span>
+                </div>
+              </div>
+            ` : `
+              <div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.68);color:#fff;font-size:10px;padding:3px 8px;border-radius:99px;">
+                ${state.viewerZoomed ? 'Tap to reset zoom' : 'Tap to test pinch-zoom'}
+              </div>
+            `}
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr auto;gap:8px;">
+          <button onclick="queueDownload(['${item.id}']);state.sheet=null;render();"
+            style="padding:13px;border-radius:13px;background:var(--cyan);color:#04131c;font-weight:800;font-size:13px;">
+            ⬇ Save Full-Res (${formatSize(item.sizeMB)}) to Gallery
+          </button>
+          <button onclick="confirmDeleteSelected(['${item.id}'])"
+            style="padding:13px 15px;border-radius:13px;background:rgba(255,59,78,0.16);border:1px solid rgba(255,59,78,0.45);color:#ff6b7a;font-weight:800;">
+            🗑
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.sheet === 'stack') {
+    const item = state.media.find(m => m.id === state.activeMediaId);
+    if (!item || !item.items) return '';
+    return `
+      <div class="phone-overlay" onclick="if(event.target===this){state.sheet=null;render();}">
+        <div class="sheet">
+          <div class="sheet-handle"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div>
+              <div style="font-size:15px;font-weight:800;">${item.title} · ${item.countLabel}</div>
+              <div style="font-size:11.5px;color:var(--text-2);">${item.stackType === 'chapters' ? 'Multi-chapter long video' : 'Grouped photo sequence'} · ${formatSize(item.sizeMB)} total</div>
+            </div>
+            <button class="pill" onclick="state.sheet=null;render();">Close</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:7px;margin-bottom:14px;">
+            ${item.items.map(sub => `
+              <div style="display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
+                <div style="width:52px;height:36px;border-radius:7px;overflow:hidden;flex-shrink:0;">${renderThumbSvg(item)}</div>
+                <div style="flex:1;min-width:0;">
+                  <div style="font-size:12px;font-weight:700;">${sub.label}</div>
+                  <div style="font-size:10.5px;color:var(--text-2);">${sub.id} · ${formatSize(sub.sizeMB)}</div>
+                </div>
+                ${sub.saved
+                  ? '<span class="pill green">✓ Saved</span>'
+                  : `<button class="pill cyan" onclick="subSave('${item.id}','${sub.id}')">⬇ Save</button>`
+                }
+              </div>
+            `).join('')}
+          </div>
+          <div style="display:grid;grid-template-columns:1fr auto;gap:8px;">
+            <button onclick="queueDownload(['${item.id}']);state.sheet=null;render();"
+              style="padding:12px;border-radius:12px;background:var(--cyan);color:#04131c;font-weight:800;font-size:13px;">
+              ⬇ Save Entire Group (${item.countLabel})
+            </button>
+            <button onclick="confirmDeleteSelected(['${item.id}'])"
+              style="padding:12px 14px;border-radius:12px;background:rgba(255,59,78,0.15);color:#ff6b7a;font-weight:800;">🗑</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  return '';
+}
+
+function subSave(parentId, subId) {
+  const parent = state.media.find(m => m.id === parentId);
+  if (!parent || !parent.items) return;
+  const sub = parent.items.find(s => s.id === subId);
+  if (sub) {
+    sub.saved = true;
+    showToast(`Saved ${sub.id} to Gallery/GoPro`);
+    recordAction(`Saved single item ${sub.id} from stack ${parent.title}`);
+    render();
+  }
+}
+
+// =========================================================================
+// VARIANT A — Pro Cinema Deck
+// =========================================================================
+function VariantA() {
+  if (state.connection !== 'connected') return renderConnectScreen();
+
+  const header = `
+    <div class="va-header">
+      <button class="pill" onclick="state.sheet='camera';render();">
+        <span class="dot ${state.recording ? 'red' : 'green'}"></span>
+        <span>HERO5 Black</span>
+        <span style="color:var(--text-3);">▾</span>
+      </button>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span class="pill mono">🔋 ${state.battery}%</span>
+        <span class="pill mono">💾 ${state.sdFreeGB}G</span>
+      </div>
+    </div>
+  `;
+
+  let body = '';
+  if (state.activeTab === 'control') {
+    const specText = state.mode === 'video'
+      ? `${state.settings.resolution} · ${isTimeLapseSubmode() ? state.settings.interval : state.settings.fps + 'fps'} · ${state.settings.fov}`
+      : isTimeLapseSubmode()
+        ? `12MP · ${state.settings.interval} · ${state.settings.fov}`
+        : `12MP · ${state.settings.fov}`;
+    const lastThumb = state.media[0];
+
+    body = `
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:12px 14px 14px;overflow:hidden;">
+        <!-- Dedicated 16:9 Viewfinder Placeholder -->
+        <div class="vf-stage ${state.recording ? 'recording' : ''}" style="aspect-ratio:16/9;border-radius:16px;border:1px solid var(--border-strong);padding:10px 12px;">
+          <div class="vf-grid"></div>
+          <div class="vf-reticle tl"></div><div class="vf-reticle tr"></div>
+          <div class="vf-reticle bl"></div><div class="vf-reticle br"></div>
+          <div style="position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;">
+            <span class="pill ${state.recording ? 'red' : ''}">
+              <span class="dot ${state.recording ? 'red' : 'green'}"></span>
+              ${state.recording ? 'REC ' + formatTimer(state.recSeconds) : state.submode.toUpperCase()}
+            </span>
+            <span class="mono" style="font-size:10.5px;color:#94a3b8;">${state.mode === 'video' ? state.sdVideoRem : state.sdPhotoRem + ' left'}</span>
+          </div>
+          <div class="vf-center">
+            <div class="vf-placeholder-tag">Live Viewfinder Slot · v2 UDP Stream</div>
+            <div style="font-size:11px;color:#94a3b8;">Architected via PreviewStreamService</div>
+          </div>
+          <div style="position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:#cbd5e1;">
+            <span class="mono">${specText}</span>
+            ${state.hilights > 0 ? `<span class="pill cyan">★ ${state.hilights} HiLight</span>` : '<span style="color:#64748b;">10.5.5.9 Ready</span>'}
+          </div>
+        </div>
+
+        <!-- Mode Tabs + Sub-mode Chips -->
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--surface);padding:4px;border-radius:13px;border:1px solid var(--border);">
+            ${Object.entries(MODES).map(([k, def]) => `
+              <button onclick="setMode('${k}')" style="padding:8px 4px;border-radius:9px;font-size:12px;font-weight:700;background:${state.mode === k ? 'var(--cyan)' : 'transparent'};color:${state.mode === k ? '#04131c' : 'var(--text-2)'};">
+                ${def.label}
+              </button>
+            `).join('')}
+          </div>
+          <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;">
+            ${MODES[state.mode].submodes.map(sub => `
+              <button onclick="setSubmode('${sub}')" style="white-space:nowrap;padding:5px 10px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid ${state.submode === sub ? 'var(--cyan)' : 'var(--border)'};background:${state.submode === sub ? 'var(--cyan-dim)' : 'var(--surface)'};color:${state.submode === sub ? 'var(--cyan)' : 'var(--text-2)'};">
+                ${sub}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Spec Strip Pill (Opens Settings Bottom Sheet) -->
+        <button onclick="state.sheet='settings';render();"
+          style="margin-top:6px;padding:11px 14px;border-radius:13px;background:var(--surface);border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+          <div style="text-align:left;">
+            <div style="font-size:10px;color:var(--text-3);font-weight:700;text-transform:uppercase;">Active Capture Settings</div>
+            <div class="mono" style="font-size:13px;font-weight:800;margin-top:2px;">${specText}</div>
+          </div>
+          <span class="pill cyan">⚙ Adjust</span>
+        </button>
+
+        <!-- Primary Shutter Deck -->
+        <div style="display:flex;align-items:center;justify-content:space-around;padding:12px 0 4px;">
+          <button onclick="${state.recording ? 'addHiLight()' : 'locateCamera()'}"
+            style="width:54px;height:54px;border-radius:16px;background:var(--surface-2);border:1px solid var(--border);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;font-weight:700;color:${state.recording ? 'var(--cyan)' : 'var(--text-2)'};">
+            <span style="font-size:16px;">${state.recording ? '★' : '🔔'}</span>
+            <span>${state.recording ? 'HiLight' : 'Locate'}</span>
+          </button>
+
+          <button class="shutter-ring ${state.mode === 'photo' ? 'photo' : ''} ${state.recording ? 'recording' : ''}" onclick="triggerShutter()">
+            <div class="shutter-core"></div>
+          </button>
+
+          <button onclick="state.activeTab='media';render();"
+            style="width:54px;height:54px;border-radius:14px;overflow:hidden;border:2px solid var(--border-strong);position:relative;" title="Open Media Gallery">
+            ${lastThumb ? renderThumbSvg(lastThumb) : ''}
+          </button>
+        </div>
+      </div>
+    `;
+  } else {
+    const groups = groupByDate(getFilteredMedia());
+    body = `
+      <div style="flex:1;display:flex;flex-direction:column;overflow:hidden;">
+        <div style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);">
+          <div style="display:flex;gap:6px;">
+            ${['all', 'video', 'photo'].map(f => `
+              <button onclick="state.mediaFilter='${f}';render();" class="pill ${state.mediaFilter === f ? 'cyan' : ''}" style="text-transform:capitalize;">${f}</button>
+            `).join('')}
+          </div>
+          <button class="pill" onclick="state.selectMode=!state.selectMode;state.selectedIds=[];render();">
+            ${state.selectMode ? 'Cancel' : 'Select'}
+          </button>
+        </div>
+        <div class="scroll-y" style="flex:1;padding:10px 12px 16px;">
+          ${groups.map(([date, items]) => `
+            <div style="font-size:11px;font-weight:800;color:var(--text-2);margin:6px 2px 8px;">${date}</div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:14px;">
+              ${items.map(item => {
+                const checked = state.selectedIds.includes(item.id);
+                return `
+                  <button onclick="openMediaItem('${item.id}')" style="aspect-ratio:1/1;border-radius:10px;overflow:hidden;position:relative;border:2px solid ${checked ? 'var(--cyan)' : 'transparent'};">
+                    <div class="thumb-art">${renderThumbSvg(item)}</div>
+                    ${state.selectMode ? `<div class="select-check ${checked ? 'checked' : ''}">${checked ? '✓' : ''}</div>` : ''}
+                    ${!state.selectMode && item.countLabel ? `<div class="stack-badge">❐ ${item.countLabel}</div>` : ''}
+                    ${item.saved ? '<div class="saved-badge">✓</div>' : ''}
+                    ${item.duration ? `<div class="dur-badge mono">${item.duration}</div>` : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  const bottomBar = state.selectMode
+    ? `
+      <div class="va-bottom-nav" style="grid-template-columns:1fr auto;">
+        <button ${!state.selectedIds.length ? 'disabled' : ''} onclick="queueDownload(state.selectedIds)"
+          style="border-radius:12px;background:var(--cyan);color:#04131c;font-weight:800;font-size:12.5px;">
+          ⬇ Save ${state.selectedIds.length} to GoPro Album
+        </button>
+        <button ${!state.selectedIds.length ? 'disabled' : ''} onclick="confirmDeleteSelected(state.selectedIds)"
+          style="padding:0 16px;border-radius:12px;background:rgba(255,59,78,0.16);color:#ff6b7a;font-weight:800;font-size:12.5px;">
+          🗑 Delete
+        </button>
+      </div>
+    `
+    : `
+      <div class="va-bottom-nav">
+        <button class="va-nav-btn ${state.activeTab === 'control' ? 'active' : ''}" onclick="state.activeTab='control';render();">
+          <span style="font-size:16px;">🎛</span><span>Control</span>
+        </button>
+        <button class="va-nav-btn ${state.activeTab === 'media' ? 'active' : ''}" onclick="state.activeTab='media';render();">
+          <span style="font-size:16px;">🖼</span><span>Media (${state.media.length})</span>
+        </button>
+      </div>
+    `;
+
+  return `${header}${renderDownloadBanner()}${body}${bottomBar}`;
+}
+
+// =========================================================================
+// VARIANT B — One-Handed Action Cockpit
+// =========================================================================
+function VariantB() {
+  if (state.connection !== 'connected') return renderConnectScreen();
+
+  const topbar = `
+    <div class="vb-topbar">
+      <div class="vb-seg">
+        <button class="${state.activeTab === 'control' ? 'active' : ''}" onclick="state.activeTab='control';render();">CAMERA</button>
+        <button class="${state.activeTab === 'media' ? 'active' : ''}" onclick="state.activeTab='media';render();">MEDIA (${state.media.length})</button>
+      </div>
+      <button class="pill" onclick="state.sheet='camera';render();" title="Camera & Sleep">
+        <span class="dot ${state.recording ? 'red' : 'green'}"></span>
+        <span class="mono">${state.battery}%</span>
+      </button>
+    </div>
+  `;
+
+  if (state.activeTab === 'control') {
+    const allSubmodes = [...MODES.video.submodes, ...MODES.photo.submodes, ...MODES.multishot.submodes];
+    const showInterval = isTimeLapseSubmode();
+    const resEditable = state.mode === 'video';
+    const midKey = showInterval ? 'interval' : 'fps';
+    const midEditable = showInterval || state.mode === 'video';
+
+    return `
+      ${topbar}
+      ${renderDownloadBanner()}
+      <!-- Edge-to-Edge Telemetry Viewfinder Stage -->
+      <div class="vf-stage ${state.recording ? 'recording' : ''}" style="flex:0 0 250px;border-top:1px solid var(--border);border-bottom:1px solid var(--border-strong);padding:12px 16px;">
+        <div class="vf-grid"></div>
+        <div style="position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;">
+          <span class="pill ${state.recording ? 'red' : 'cyan'}">${state.submode.toUpperCase()}</span>
+          <span class="mono" style="font-size:11px;color:#cbd5e1;">SD ${state.sdFreeGB}GB · ${state.sdVideoRem}</span>
+        </div>
+        <div class="vf-center">
+          <div class="mono" style="font-size:38px;font-weight:900;letter-spacing:0.03em;color:${state.recording ? '#ff5c6c' : '#f8fafc'};">
+            ${formatTimer(state.recSeconds)}
+          </div>
+          <div class="vf-placeholder-tag">Live View Placeholder · Ready for UDP Stream</div>
+        </div>
+        <div style="position:relative;z-index:2;display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;">
+          <span>HERO5 Black · 10.5.5.9</span>
+          <span>${state.hilights ? '★ ' + state.hilights + ' HiLight' : 'Tap any tile to select setting'}</span>
+        </div>
+      </div>
+
+      <!-- Lower Thumb Cockpit -->
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:12px 14px 16px;background:var(--bg);">
+        <!-- Bento Parameter Tiles (Tap opens focused selection box) -->
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+          <button class="vb-tile ${state.sheet === 'paramPicker' && state.activeParamKey === 'resolution' ? 'open' : ''} ${!resEditable ? 'locked' : ''}"
+            onclick="${resEditable ? "openParamPicker('resolution')" : "showToast('Photo resolution is fixed at 12MP');render();"}">
+            <div class="vb-tile-head">
+              <span class="vb-tile-label">Resolution</span>
+              ${resEditable ? '<span class="vb-tile-caret">▾</span>' : ''}
+            </div>
+            <span class="vb-tile-val mono">${resEditable ? state.settings.resolution : '12MP'}</span>
+          </button>
+
+          <button class="vb-tile ${state.sheet === 'paramPicker' && state.activeParamKey === midKey ? 'open' : ''} ${!midEditable ? 'locked' : ''}"
+            onclick="${midEditable ? `openParamPicker('${midKey}')` : "showToast('Single shutter photo mode');render();"}">
+            <div class="vb-tile-head">
+              <span class="vb-tile-label">${showInterval ? 'Interval' : 'FPS'}</span>
+              ${midEditable ? '<span class="vb-tile-caret">▾</span>' : ''}
+            </div>
+            <span class="vb-tile-val mono">${showInterval ? state.settings.interval : state.mode === 'video' ? state.settings.fps + 'p' : 'Auto'}</span>
+          </button>
+
+          <button class="vb-tile ${state.sheet === 'paramPicker' && state.activeParamKey === 'fov' ? 'open' : ''}"
+            onclick="openParamPicker('fov')">
+            <div class="vb-tile-head">
+              <span class="vb-tile-label">FOV</span>
+              <span class="vb-tile-caret">▾</span>
+            </div>
+            <span class="vb-tile-val">${state.settings.fov}</span>
+          </button>
+        </div>
+
+        <!-- Slidable Mode Dial (No scrollbar, dynamic left/right edge fades) -->
+        <div>
+          <div style="font-size:10px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">Mode Dial (Slide / Tap)</div>
+          <div class="vb-dial-wrap">
+            <div id="vbDialFadeLeft" class="vb-dial-fade left" style="opacity:0;"></div>
+            <div id="vbDialTrack" class="vb-dial-track">
+              ${allSubmodes.map(sub => `
+                <button class="vb-dial-item" data-submode="${sub}"
+                  style="flex-shrink:0;white-space:nowrap;padding:9px 13px;border-radius:11px;font-size:11.5px;font-weight:800;border:1px solid ${state.submode === sub ? 'var(--cyan)' : 'var(--border)'};background:${state.submode === sub ? 'var(--cyan-dim)' : 'var(--surface)'};color:${state.submode === sub ? 'var(--cyan)' : 'var(--text-2)'};">
+                  ${sub}
+                </button>
+              `).join('')}
+            </div>
+            <div id="vbDialFadeRight" class="vb-dial-fade right" style="opacity:1;"></div>
+          </div>
+        </div>
+
+        <!-- Unmissable Full-Width Split Action Bar -->
+        <div style="display:grid;grid-template-columns:1fr 78px;gap:10px;">
+          <button onclick="triggerShutter()"
+            style="height:64px;border-radius:18px;background:${state.recording ? '#221015' : 'var(--red)'};border:2px solid var(--red);color:#fff;font-size:15px;font-weight:900;letter-spacing:0.04em;box-shadow:0 10px 26px var(--red-glow);display:flex;align-items:center;justify-content:center;gap:10px;">
+            <span style="width:14px;height:14px;border-radius:${state.recording ? '3px' : '50%'};background:#fff;display:inline-block;"></span>
+            <span>${state.recording ? 'STOP RECORDING' : state.mode === 'photo' ? 'CAPTURE PHOTO' : 'START RECORDING'}</span>
+          </button>
+          <button onclick="${state.recording ? 'addHiLight()' : 'locateCamera()'}"
+            style="height:64px;border-radius:18px;background:var(--surface-2);border:1px solid var(--border-strong);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;font-weight:800;color:${state.recording ? 'var(--cyan)' : 'var(--text)'};">
+            <span style="font-size:18px;">${state.recording ? '★' : '🔔'}</span>
+            <span>${state.recording ? 'TAG' : 'BEEP'}</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  // Variant B Media: 2-Column Rich Action Cards with 1-Tap Save
+  const groups = groupByDate(getFilteredMedia());
+  return `
+    ${topbar}
+    ${renderDownloadBanner()}
+    <div style="padding:6px 12px 8px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);">
+      <div style="display:flex;gap:6px;">
+        ${['all', 'video', 'photo'].map(f => `
+          <button onclick="state.mediaFilter='${f}';render();" class="pill ${state.mediaFilter === f ? 'cyan' : ''}" style="text-transform:capitalize;">${f}</button>
+        `).join('')}
+      </div>
+      <button class="pill" onclick="state.selectMode=!state.selectMode;state.selectedIds=[];render();">
+        ${state.selectMode ? 'Done' : 'Multi-Select'}
+      </button>
+    </div>
+
+    <div class="scroll-y" style="flex:1;padding:10px 12px 70px;">
+      ${groups.map(([date, items]) => `
+        <div style="font-size:11px;font-weight:800;color:var(--text-2);margin:4px 2px 8px;">${date}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+          ${items.map(item => {
+            const checked = state.selectedIds.includes(item.id);
+            return `
+              <div style="border-radius:14px;background:var(--surface);border:1px solid ${checked ? 'var(--cyan)' : 'var(--border)'};overflow:hidden;display:flex;flex-direction:column;">
+                <button onclick="openMediaItem('${item.id}')" style="aspect-ratio:16/10;position:relative;width:100%;">
+                  <div class="thumb-art">${renderThumbSvg(item)}</div>
+                  ${state.selectMode ? `<div class="select-check ${checked ? 'checked' : ''}">${checked ? '✓' : ''}</div>` : ''}
+                  ${!state.selectMode && item.countLabel ? `<div class="stack-badge">❐ ${item.countLabel}</div>` : ''}
+                  ${item.duration ? `<div class="dur-badge mono">${item.duration}</div>` : ''}
+                </button>
+                <div style="padding:8px 9px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <div style="min-width:0;">
+                    <div style="font-size:11.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item.title}</div>
+                    <div style="font-size:10px;color:var(--text-2);">${formatSize(item.sizeMB)}</div>
+                  </div>
+                  ${item.saved
+                    ? '<span class="pill green" style="padding:3px 6px;font-size:10px;">✓</span>'
+                    : `<button onclick="queueDownload(['${item.id}'])" class="pill cyan" style="padding:4px 7px;font-size:10.5px;">⬇</button>`
+                  }
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `).join('')}
+    </div>
+
+    ${state.selectMode ? `
+      <div style="position:absolute;bottom:12px;left:12px;right:12px;padding:10px;border-radius:16px;background:var(--surface-2);border:1px solid var(--cyan-border);box-shadow:var(--shadow);display:flex;gap:8px;">
+        <button ${!state.selectedIds.length ? 'disabled' : ''} onclick="queueDownload(state.selectedIds)"
+          style="flex:1;padding:11px;border-radius:11px;background:var(--cyan);color:#04131c;font-weight:800;font-size:12px;">
+          ⬇ Save ${state.selectedIds.length} Selected
+        </button>
+        <button ${!state.selectedIds.length ? 'disabled' : ''} onclick="confirmDeleteSelected(state.selectedIds)"
+          style="padding:11px 14px;border-radius:11px;background:rgba(255,59,78,0.18);color:#ff6b7a;font-weight:800;font-size:12px;">
+          🗑
+        </button>
+      </div>
+    ` : ''}
+  `;
+}
+
+// =========================================================================
+// VARIANT C — Unified Camera + Media Workspace
+// =========================================================================
+function VariantC() {
+  if (state.connection !== 'connected') return renderConnectScreen();
+
+  const hardwareRail = `
+    <div style="padding:7px 12px;display:flex;align-items:center;justify-content:space-between;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;">
+      <button onclick="state.sheet='camera';render();" style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;">
+        <span class="dot ${state.recording ? 'red' : 'green'}"></span>
+        <span>HERO5 Black</span>
+      </button>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span class="mono" style="font-size:11px;color:var(--text-2);">🔋${state.battery}% · 💾${state.sdFreeGB}G</span>
+        <button class="pill" onclick="locateCamera()" title="Locate Beep">🔔</button>
+        <button class="pill" onclick="sleepCamera()" title="Sleep Camera">⏻</button>
+      </div>
+    </div>
+  `;
+
+  // When Gallery is Expanded, keep a Pinned Mini Remote Bar live at the top!
+  const cameraDeck = state.vcGalleryExpanded
+    ? `
+      <div style="padding:10px 12px;background:var(--surface-2);border-bottom:1px solid var(--border-strong);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-shrink:0;">
+        <div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="pill ${state.recording ? 'red' : 'cyan'}">${state.recording ? 'REC ' + formatTimer(state.recSeconds) : state.submode}</span>
+            <span class="mono" style="font-size:11px;color:var(--text-2);">${state.settings.resolution}/${state.settings.fps}</span>
+          </div>
+          <div style="font-size:10.5px;color:var(--text-3);margin-top:3px;">Pinned Mini Remote · Camera stays live</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button onclick="triggerShutter()" style="width:42px;height:42px;border-radius:50%;border:2px solid var(--text);padding:4px;display:flex;align-items:center;justify-content:center;">
+            <span style="width:100%;height:100%;border-radius:${state.recording ? '5px' : '50%'};background:var(--red);display:block;"></span>
+          </button>
+          <button class="pill" onclick="state.vcGalleryExpanded=false;render();">↓ Viewfinder</button>
+        </div>
+      </div>
+    `
+    : `
+      <div style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;flex-shrink:0;">
+        <!-- Camera Body Layout: Left Mode Rail | Center Viewfinder | Right Action Rail -->
+        <div style="display:grid;grid-template-columns:46px 1fr 56px;gap:8px;align-items:stretch;">
+          <!-- Left Vertical Mode Rail -->
+          <div style="display:flex;flex-direction:column;justify-content:space-between;gap:6px;">
+            ${Object.entries(MODES).map(([k, def]) => `
+              <button class="vc-rail-btn ${state.mode === k ? 'active' : ''}" onclick="setMode('${k}')">
+                <span>${k === 'video' ? '🎥' : k === 'photo' ? '📷' : '⏱'}</span>
+                <span>${def.short}</span>
+              </button>
+            `).join('')}
+          </div>
+
+          <!-- Center Viewfinder Monitor -->
+          <div class="vf-stage ${state.recording ? 'recording' : ''}" style="border-radius:14px;border:1px solid var(--border-strong);padding:8px 10px;min-height:178px;">
+            <div class="vf-grid"></div>
+            <div style="position:relative;z-index:2;display:flex;justify-content:space-between;font-size:10px;">
+              <span class="pill ${state.recording ? 'red' : ''}" style="padding:2px 6px;font-size:10px;">${state.recording ? formatTimer(state.recSeconds) : state.submode}</span>
+              <span class="mono" style="color:#94a3b8;">${state.settings.resolution}</span>
+            </div>
+            <div class="vf-center">
+              <div class="vf-placeholder-tag" style="font-size:9px;">Live View Slot</div>
+              <div style="font-size:10px;color:#94a3b8;">Future UDP Stream</div>
+            </div>
+            <div style="position:relative;z-index:2;display:flex;justify-content:space-between;font-size:10px;color:#cbd5e1;">
+              <span class="mono">${isTimeLapseSubmode() ? state.settings.interval : state.settings.fps + 'fps'} · ${state.settings.fov}</span>
+              ${state.hilights ? `<span style="color:var(--cyan);">★${state.hilights}</span>` : ''}
+            </div>
+          </div>
+
+          <!-- Right Action Rail (Shutter + HiLight + Settings) -->
+          <div style="display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:6px;">
+            <button onclick="state.vcSettingsOpen=!state.vcSettingsOpen;render();"
+              style="width:46px;height:38px;border-radius:11px;background:${state.vcSettingsOpen ? 'var(--cyan-dim)' : 'var(--surface-2)'};border:1px solid ${state.vcSettingsOpen ? 'var(--cyan)' : 'var(--border)'};font-size:14px;">
+              ⚙
+            </button>
+            <button onclick="triggerShutter()"
+              style="width:54px;height:54px;border-radius:50%;border:3px solid var(--text);padding:4px;display:flex;align-items:center;justify-content:center;">
+              <span style="width:${state.recording ? '20px' : '100%'};height:${state.recording ? '20px' : '100%'};border-radius:${state.recording ? '5px' : '50%'};background:var(--red);box-shadow:0 0 14px var(--red-glow);display:block;transition:all 0.15s;"></span>
+            </button>
+            <button onclick="addHiLight()"
+              style="width:46px;height:38px;border-radius:11px;background:var(--surface-2);border:1px solid var(--border);font-size:14px;color:${state.recording ? 'var(--cyan)' : 'var(--text-3)'};" title="HiLight Tag">
+              ★
+            </button>
+          </div>
+        </div>
+
+        <!-- Sub-mode Strip -->
+        <div style="display:flex;gap:5px;overflow-x:auto;">
+          ${MODES[state.mode].submodes.map(sub => `
+            <button onclick="setSubmode('${sub}')" style="white-space:nowrap;padding:4px 9px;border-radius:8px;font-size:11px;font-weight:700;background:${state.submode === sub ? 'var(--cyan-dim)' : 'var(--surface)'};border:1px solid ${state.submode === sub ? 'var(--cyan)' : 'var(--border)'};color:${state.submode === sub ? 'var(--cyan)' : 'var(--text-2)'};">
+              ${sub}
+            </button>
+          `).join('')}
+        </div>
+
+        <!-- Inline Collapsible Settings Strip -->
+        ${state.vcSettingsOpen ? `
+          <div style="padding:9px 10px;border-radius:12px;background:var(--surface);border:1px solid var(--cyan-border);display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;">
+            <button class="pill" onclick="cycleSetting('resolution')">RES: ${state.settings.resolution}</button>
+            <button class="pill" onclick="cycleSetting('fps')">FPS: ${state.settings.fps}</button>
+            <button class="pill" onclick="cycleSetting('fov')">FOV: ${state.settings.fov}</button>
+            <button class="pill" onclick="cycleSetting('interval')">INT: ${state.settings.interval}</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+
+  // Lower Persistent Media Workspace (Filmstrip when collapsed, Timeline List when expanded)
+  const items = getFilteredMedia();
+  const mediaSheet = `
+    <div style="flex:1;display:flex;flex-direction:column;background:var(--surface);border-top:1px solid var(--border-strong);border-radius:20px 20px 0 0;overflow:hidden;">
+      <div style="padding:8px 14px 6px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid var(--border);">
+        <div class="sheet-handle" style="margin:0 auto 2px;cursor:pointer;" onclick="state.vcGalleryExpanded=!state.vcGalleryExpanded;render();"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div style="font-size:12.5px;font-weight:800;">On SD Card (${items.length})</div>
+          <div style="display:flex;gap:6px;">
+            ${state.vcGalleryExpanded ? `
+              <button class="pill" onclick="state.selectMode=!state.selectMode;state.selectedIds=[];render();">${state.selectMode ? 'Cancel' : 'Select'}</button>
+            ` : ''}
+            <button class="pill cyan" onclick="state.vcGalleryExpanded=!state.vcGalleryExpanded;render();">
+              ${state.vcGalleryExpanded ? '↓ Collapse' : '↑ Expand Gallery'}
+            </button>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          ${['all', 'video', 'photo'].map(f => `
+            <button onclick="state.mediaFilter='${f}';render();" class="pill ${state.mediaFilter === f ? 'cyan' : ''}" style="font-size:10.5px;padding:3px 8px;text-transform:capitalize;">${f}</button>
+          `).join('')}
+        </div>
+      </div>
+
+      ${!state.vcGalleryExpanded ? `
+        <!-- Compact Live Filmstrip Directly Under Controls -->
+        <div style="flex:1;padding:12px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;">
+          <div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;">
+            ${items.map(item => `
+              <div style="flex:0 0 132px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);overflow:hidden;">
+                <button onclick="openMediaItem('${item.id}')" style="width:100%;height:82px;position:relative;display:block;">
+                  <div class="thumb-art">${renderThumbSvg(item)}</div>
+                  ${item.countLabel ? `<div class="stack-badge">❐ ${item.countLabel}</div>` : ''}
+                  ${item.saved ? '<div class="saved-badge">✓</div>' : ''}
+                  ${item.duration ? `<div class="dur-badge mono">${item.duration}</div>` : ''}
+                </button>
+                <div style="padding:6px 8px;display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-size:10.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${item.title}</span>
+                  ${!item.saved ? `<button onclick="queueDownload(['${item.id}'])" style="color:var(--cyan);font-size:12px;font-weight:800;">⬇</button>` : ''}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <div style="font-size:11px;color:var(--text-3);text-align:center;">
+            Tap any clip to stream .LRV preview, or expand for full timeline &amp; batch save
+          </div>
+        </div>
+      ` : `
+        <!-- Expanded Timeline List View -->
+        <div class="scroll-y" style="flex:1;padding:10px 12px 16px;display:flex;flex-direction:column;gap:8px;">
+          ${items.map(item => {
+            const checked = state.selectedIds.includes(item.id);
+            return `
+              <div style="display:flex;align-items:center;gap:10px;padding:8px;border-radius:13px;background:var(--surface-2);border:1px solid ${checked ? 'var(--cyan)' : 'var(--border)'};">
+                <button onclick="openMediaItem('${item.id}')" style="width:74px;height:52px;border-radius:9px;overflow:hidden;position:relative;flex-shrink:0;">
+                  <div class="thumb-art">${renderThumbSvg(item)}</div>
+                  ${state.selectMode ? `<div class="select-check ${checked ? 'checked' : ''}">${checked ? '✓' : ''}</div>` : ''}
+                  ${item.duration ? `<div class="dur-badge mono">${item.duration}</div>` : ''}
+                </button>
+                <div onclick="openMediaItem('${item.id}')" style="flex:1;min-width:0;cursor:pointer;">
+                  <div style="font-size:12.5px;font-weight:800;display:flex;align-items:center;gap:6px;">
+                    <span>${item.title}</span>
+                    ${item.countLabel ? `<span class="pill" style="font-size:9.5px;padding:1px 6px;">${item.countLabel}</span>` : ''}
+                  </div>
+                  <div style="font-size:11px;color:var(--text-2);margin-top:2px;">${item.dateGroup} · ${item.time} · ${formatSize(item.sizeMB)}</div>
+                </div>
+                <div style="display:flex;gap:5px;">
+                  ${item.saved
+                    ? '<span class="pill green">✓</span>'
+                    : `<button class="pill cyan" onclick="queueDownload(['${item.id}'])">⬇</button>`
+                  }
+                  <button class="pill" onclick="confirmDeleteSelected(['${item.id}'])" title="Delete from SD">🗑</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        ${state.selectMode ? `
+          <div style="padding:10px 12px;border-top:1px solid var(--border);display:flex;gap:8px;background:var(--surface-2);">
+            <button ${!state.selectedIds.length ? 'disabled' : ''} onclick="queueDownload(state.selectedIds)"
+              style="flex:1;padding:10px;border-radius:11px;background:var(--cyan);color:#04131c;font-weight:800;font-size:12px;">
+              ⬇ Save ${state.selectedIds.length} Selected
+            </button>
+            <button ${!state.selectedIds.length ? 'disabled' : ''} onclick="confirmDeleteSelected(state.selectedIds)"
+              style="padding:10px 14px;border-radius:11px;background:rgba(255,59,78,0.16);color:#ff6b7a;font-weight:800;font-size:12px;">
+              🗑 Delete
+            </button>
+          </div>
+        ` : ''}
+      `}
+    </div>
+  `;
+
+  return `${hardwareRail}${renderDownloadBanner()}${cameraDeck}${mediaSheet}`;
+}
+
+// =========================================================================
+// SWITCHER & RENDER ORCHESTRATION
+// =========================================================================
+function toggleTheme() {
+  state.lightMode = !state.lightMode;
+  recordAction(`Theme → ${state.lightMode ? 'Light' : 'Dark-First'}`);
+  render();
+}
+
+function getVariantFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const v = (params.get('variant') || 'B').toUpperCase();
+  return VARIANTS.some(x => x.key === v) ? v : 'B';
+}
+
+function setVariant(key) {
+  state.variant = key;
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('variant', key);
+    window.history.replaceState({}, '', url.toString());
+  } catch (_) {
+    // Graceful fallback if browser restricts replaceState on file://
+  }
+  const meta = VARIANTS.find(v => v.key === key);
+  recordAction(`Switched UI Variant → ${meta.key} (${meta.name})`);
+  render();
+}
+
+function cycleVariant(delta) {
+  const idx = VARIANTS.findIndex(v => v.key === state.variant);
+  const next = VARIANTS[(idx + delta + VARIANTS.length) % VARIANTS.length];
+  setVariant(next.key);
+}
+
+function renderInspector() {
+  const meta = VARIANTS.find(v => v.key === state.variant);
+  document.getElementById('switcherTitle').textContent = `${meta.key} (${meta.name})`;
+
+  document.getElementById('variantThesis').innerHTML = `
+    <h2>Variant ${meta.key} — ${meta.name}</h2>
+    <p style="color:#dbeafe;font-size:13px;">${meta.summary}</p>
+    <ul>${meta.bullets.map(b => `<li>${b}</li>`).join('')}</ul>
+  `;
+
+  document.getElementById('quickControls').innerHTML = `
+    <button class="q-btn ${state.connection !== 'connected' ? 'active' : ''}" onclick="state.connection = state.connection==='connected' ? 'disconnected' : 'connected'; state.sheet=null; recordAction('Toggled Connection Screen'); render();">
+      ${state.connection === 'connected' ? 'Show Connect Screen' : 'Return to Connected Camera'}
+    </button>
+    <button class="q-btn ${state.recording ? 'active' : ''}" onclick="triggerShutter()">
+      ${state.recording ? 'Stop Recording' : 'Start Recording'}
+    </button>
+    <button class="q-btn" onclick="queueDownload(['GOPR0141_STACK'])">Simulate Background Download</button>
+    <button class="q-btn" onclick="openMediaItem('G0010138_BURST')">Inspect 30-Photo Burst Stack</button>
+    <button class="q-btn ${state.lightMode ? 'active' : ''}" onclick="toggleTheme()">
+      ${state.lightMode ? 'Switch to Dark-First' : 'Preview Light Mode'}
+    </button>
+  `;
+
+  const savedCount = state.media.filter(m => m.saved).length;
+  document.getElementById('stateGrid').innerHTML = [
+    ['Active Variant', `${meta.key} · ${meta.name}`],
+    ['Connection', `${state.connection.toUpperCase()} (${state.demoMode ? 'Demo' : 'BLE+Wi-Fi'})`],
+    ['Mode / Sub-mode', `${MODES[state.mode].label} · ${state.submode}`],
+    ['Capture Settings', `${state.settings.resolution} · ${state.settings.fps}fps · ${state.settings.fov} · ${state.settings.interval}`],
+    ['Recording Status', state.recording ? `REC ${formatTimer(state.recSeconds)} (★${state.hilights})` : 'Idle'],
+    ['SD Media / Saved', `${state.media.length} entries (${savedCount} marked Saved)`],
+    ['Download Queue', state.downloadQueue.length ? `${state.downloadQueue.length} active (${state.downloadQueue[0].progress}%)` : 'Idle'],
+    ['Active Overlay', state.sheet ? state.sheet : 'None']
+  ].map(([k, v]) => `
+    <div class="state-item">
+      <div class="state-k">${k}</div>
+      <div class="state-v">${v}</div>
+    </div>
+  `).join('');
+
+  document.getElementById('stateLog').textContent = `Last action: ${state.lastAction}`;
+}
+
+function wireVariantBDial() {
+  const track = document.getElementById('vbDialTrack');
+  const fadeL = document.getElementById('vbDialFadeLeft');
+  const fadeR = document.getElementById('vbDialFadeRight');
+  if (!track || !fadeL || !fadeR) return;
+
+  const updateFades = () => {
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    const atLeft = track.scrollLeft <= 2;
+    const atRight = track.scrollLeft >= maxScroll - 2;
+    fadeL.style.opacity = atLeft ? '0' : '1';
+    fadeR.style.opacity = atRight ? '0' : '1';
+  };
+
+  track.scrollLeft = state.vbDialScrollLeft;
+  updateFades();
+
+  track.addEventListener('scroll', () => {
+    state.vbDialScrollLeft = track.scrollLeft;
+    updateFades();
+  });
+
+  // Mouse wheel horizontal slide support
+  track.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      track.scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
+
+  // Pointer drag-to-slide with tap vs drag disambiguation
+  let isDown = false;
+  let startX = 0;
+  let startScroll = 0;
+  let dragged = false;
+
+  track.addEventListener('pointerdown', (e) => {
+    isDown = true;
+    dragged = false;
+    startX = e.clientX;
+    startScroll = track.scrollLeft;
+    track.classList.add('dragging');
+    track.setPointerCapture(e.pointerId);
+  });
+
+  track.addEventListener('pointermove', (e) => {
+    if (!isDown) return;
+    const dx = e.clientX - startX;
+    if (Math.abs(dx) > 5) dragged = true;
+    track.scrollLeft = startScroll - dx;
+  });
+
+  const endDrag = (e) => {
+    if (!isDown) return;
+    isDown = false;
+    track.classList.remove('dragging');
+    try { track.releasePointerCapture(e.pointerId); } catch (_) {}
+    if (!dragged) {
+      const btn = document.elementFromPoint(e.clientX, e.clientY)?.closest('.vb-dial-item');
+      if (btn && btn.dataset.submode) {
+        // Center tapped item smoothly if partially clipped
+        const targetScroll = btn.offsetLeft - (track.clientWidth - btn.offsetWidth) / 2;
+        const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+        state.vbDialScrollLeft = Math.max(0, Math.min(maxScroll, targetScroll));
+        setSubmode(btn.dataset.submode);
+      }
+    }
+  };
+
+  track.addEventListener('pointerup', endDrag);
+  track.addEventListener('pointercancel', () => {
+    isDown = false;
+    track.classList.remove('dragging');
+  });
+}
+
+function render() {
+  const phoneFrame = document.getElementById('phoneFrame');
+  phoneFrame.classList.toggle('light-mode', state.lightMode);
+
+  let html = '';
+  if (state.variant === 'A') html = VariantA();
+  else if (state.variant === 'B') html = VariantB();
+  else html = VariantC();
+
+  html += renderSharedModals();
+  if (state.toast) html += `<div class="phone-toast">${state.toast}</div>`;
+
+  document.getElementById('appRoot').innerHTML = html;
+  if (state.variant === 'B' && state.activeTab === 'control' && state.connection === 'connected') {
+    wireVariantBDial();
+  }
+  renderInspector();
+}
+
+// Init
+if (IS_PRODUCTION) {
+  document.getElementById('prototypeSwitcher').style.display = 'none';
+}
+
+document.getElementById('prevVariantBtn').addEventListener('click', () => cycleVariant(-1));
+document.getElementById('nextVariantBtn').addEventListener('click', () => cycleVariant(1));
+
+window.addEventListener('keydown', (e) => {
+  const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || (document.activeElement && document.activeElement.isContentEditable)) {
+    return;
+  }
+  if (e.key === 'ArrowLeft') cycleVariant(-1);
+  if (e.key === 'ArrowRight') cycleVariant(1);
+});
+
+state.variant = getVariantFromUrl();
+render();
+</script>
+</body>
+</html>
