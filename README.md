@@ -21,14 +21,20 @@ An Android remote control and media companion app for the **GoPro HERO5 Black**,
   - Single & multi-select background downloads saved to `DCIM/GoPro` via Android `MediaStore`, `Saved` check badges, and manual SD deletion with confirmation
   - Built-in **Camera Diagnostics** sheet for HTTP (`:80` / `:8080`) and UDP (`:8554`) troubleshooting
 
-## Building
+## Documentation
+
+For system architecture, native Android platform channel contracts, HERO5 Black protocol quirks (BLE, `:8080` media indexing, UDP `:8554` MPEG-TS header stripping & Media3 `TsExtractor`), and checklists for future changes, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Building & Testing
 
 Requires Flutter (3.38+) and Android SDK (API 29+ / Android 10+).
 
 ```powershell
 flutter pub get
+flutter analyze
 flutter test
 flutter build apk --release
 ```
 
 The release APK is generated at `build/app/outputs/flutter-apk/app-release.apk`.
+
