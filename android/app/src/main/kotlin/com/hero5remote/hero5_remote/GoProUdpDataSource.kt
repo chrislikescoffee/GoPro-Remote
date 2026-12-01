@@ -27,6 +27,8 @@ object PreviewDiagnostics {
     @Volatile var tracksSummary: String = ""
     @Volatile var videoSize: String = ""
     @Volatile var renderedFirstFrame: Boolean = false
+    val seenPids = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    val pmtStreams = java.util.Collections.synchronizedList(ArrayList<String>())
     val keepAlivesSent = AtomicLong(0)
     val packetsReceived = AtomicLong(0)
     val bytesReceived = AtomicLong(0)
@@ -42,11 +44,25 @@ object PreviewDiagnostics {
         tracksSummary = ""
         videoSize = ""
         renderedFirstFrame = false
+        seenPids.clear()
+        pmtStreams.clear()
         keepAlivesSent.set(0)
         packetsReceived.set(0)
         bytesReceived.set(0)
         strippedHeaderPackets.set(0)
         droppedNonTsPackets.set(0)
+    }
+
+    fun recordPid(pid: Int) {
+        if (seenPids.size < 16) {
+            seenPids.add(String.format("0x%04X", pid))
+        }
+    }
+
+    fun recordPmtStream(streamType: Int) {
+        if (pmtStreams.size < 16) {
+            pmtStreams.add(String.format("0x%02X", streamType))
+        }
     }
 
     fun snapshot(): Map<String, Any> = mapOf(
@@ -56,6 +72,8 @@ object PreviewDiagnostics {
         "renderedFirstFrame" to renderedFirstFrame,
         "videoSize" to videoSize,
         "tracksSummary" to tracksSummary,
+        "seenPids" to seenPids.joinToString(", "),
+        "pmtStreams" to pmtStreams.joinToString(", "),
         "keepAlivesSent" to keepAlivesSent.get(),
         "packetsReceived" to packetsReceived.get(),
         "bytesReceived" to bytesReceived.get(),
@@ -225,6 +243,20 @@ class GoProUdpDataSource(
             if (alignedLen <= 0) {
                 PreviewDiagnostics.droppedNonTsPackets.incrementAndGet()
                 continue
+            }
+
+            // Record observed MPEG-TS PIDs (13-bit PID in bytes 1..2 of each 188-byte TS packet)
+            if (PreviewDiagnostics.seenPids.size < 16) {
+                var pos = syncOffset
+                val end = syncOffset + alignedLen
+                while (pos + 3 <= end) {
+                    if (packetBuffer[pos] == TS_SYNC_BYTE) {
+                        val pid = ((packetBuffer[pos + 1].toInt() and 0x1F) shl 8) or
+                            (packetBuffer[pos + 2].toInt() and 0xFF)
+                        PreviewDiagnostics.recordPid(pid)
+                    }
+                    pos += TS_PACKET_SIZE
+                }
             }
 
             payloadOffset = syncOffset

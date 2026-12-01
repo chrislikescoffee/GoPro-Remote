@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.SparseArray
 import android.view.Surface
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -12,13 +13,17 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.TimestampAdjuster
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.extractor.ts.TsExtractor
+import androidx.media3.extractor.ts.TsPayloadReader
 import io.flutter.view.TextureRegistry
 import java.net.HttpURLConnection
 import java.net.URL
@@ -27,9 +32,10 @@ import java.util.concurrent.Executors
 /**
  * Low-latency GoPro Hero 5 Black Live Viewfinder Player:
  * - Pre-sizes Flutter SurfaceTexture (848x480) and binds UDP :8554 FIRST
- * - Disables audio/text/metadata tracks so ExoPlayer NEVER stalls in STATE_BUFFERING
- *   waiting for missing/sparse GoPro preview audio packets
- * - Triggers `gp/gpControl/execute?p1=gpStream&a1=proto_v2&c1=restart` right after socket bind
+ * - Uses a dedicated MODE_SINGLE_PMT TsExtractor with a video-only TsPayloadReader.Factory
+ *   that ONLY instantiates an H.264 (0x1B) video reader (ignoring AAC audio, GoPro GPMF
+ *   metadata, ID3, and closed captions) so ProgressiveMediaPeriod.maybeFinishPrepare()
+ *   NEVER blocks in STATE_BUFFERING waiting on unformatted auxiliary tracks.
  */
 @UnstableApi
 class GoProPreviewPlayer(
@@ -80,12 +86,46 @@ class GoProPreviewPlayer(
                 .build()
 
             val dataSourceFactory = DataSource.Factory { GoProUdpDataSource() }
-            val extractorsFactory = DefaultExtractorsFactory()
-                .setTsExtractorFlags(
+
+            // Strictly H.264 video-only payload reader factory: guarantees ONLY ONE SampleQueue
+            // exists in ProgressiveMediaPeriod, preventing auxiliary GoPro metadata/audio PIDs
+            // from holding maybeFinishPrepare() in STATE_BUFFERING forever.
+            val videoOnlyPayloadFactory = object : TsPayloadReader.Factory {
+                private val delegate = DefaultTsPayloadReaderFactory(
                     DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
                         DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
-                        DefaultTsPayloadReaderFactory.FLAG_IGNORE_AAC_STREAM
+                        DefaultTsPayloadReaderFactory.FLAG_OVERRIDE_CAPTION_DESCRIPTORS,
+                    emptyList()
                 )
+
+                override fun createInitialPayloadReaders(): SparseArray<TsPayloadReader> =
+                    SparseArray()
+
+                override fun createPayloadReader(
+                    streamType: Int,
+                    esInfo: TsPayloadReader.EsInfo
+                ): TsPayloadReader? {
+                    PreviewDiagnostics.recordPmtStream(streamType)
+                    return if (streamType == TsExtractor.TS_STREAM_TYPE_H264) {
+                        delegate.createPayloadReader(streamType, esInfo)
+                    } else {
+                        null
+                    }
+                }
+            }
+
+            val extractorsFactory = ExtractorsFactory {
+                arrayOf(
+                    TsExtractor(
+                        TsExtractor.MODE_SINGLE_PMT,
+                        TsExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA,
+                        SubtitleParser.Factory.UNSUPPORTED,
+                        TimestampAdjuster(0),
+                        videoOnlyPayloadFactory,
+                        TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES
+                    )
+                )
+            }
 
             val mediaItem = MediaItem.Builder()
                 .setUri(Uri.parse("udp://@:8554"))
@@ -101,7 +141,6 @@ class GoProPreviewPlayer(
                 .setLoadControl(loadControl)
                 .build()
 
-            // Video-only selection: prevents ExoPlayer from blocking forever on absent/sparse audio
             player.trackSelectionParameters = player.trackSelectionParameters
                 .buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)

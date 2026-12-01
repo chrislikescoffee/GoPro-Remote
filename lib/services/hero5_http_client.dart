@@ -13,8 +13,8 @@ class Hero5HttpClient implements CameraClient {
   }) : _http = httpClient ?? http.Client();
 
   static const _controlBase = 'http://10.5.5.9/gp/gpControl';
-  static const _primaryMediaOrigin = 'http://10.5.5.9';
-  static const _fallbackMediaOrigin = 'http://10.5.5.9:8080';
+  static const _primaryMediaOrigin = 'http://10.5.5.9:8080';
+  static const _fallbackMediaOrigin = 'http://10.5.5.9';
   static const _controlTimeout = Duration(seconds: 6);
   static const _mediaListTimeout = Duration(seconds: 15);
 
