@@ -15,6 +15,9 @@ class _FakePlatformBridge implements PlatformBridge {
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   bool countdownStarted = false;
   bool countdownCancelled = false;
+  bool livePreviewStarted = false;
+  bool livePreviewStopped = false;
+  bool failForegroundService = false;
 
   @override
   Stream<Map<String, dynamic>> get events => _events.stream;
@@ -62,6 +65,9 @@ class _FakePlatformBridge implements PlatformBridge {
     required bool isDemo,
     required String modeLabel,
   }) async {
+    if (failForegroundService) {
+      throw PlatformException(code: 'FGS_ERROR', message: 'Battery restricted');
+    }
     countdownStarted = true;
     _events.add({'type': 'countdown_tick', 'remainingSeconds': delaySeconds});
   }
@@ -70,6 +76,19 @@ class _FakePlatformBridge implements PlatformBridge {
   Future<void> cancelCountdown() async {
     countdownCancelled = true;
     _events.add({'type': 'countdown_cancelled'});
+  }
+
+  @override
+  Future<int?> startLivePreview() async {
+    livePreviewStarted = true;
+    _events.add({'type': 'preview_state', 'state': 'streaming'});
+    return 42;
+  }
+
+  @override
+  Future<void> stopLivePreview({bool sendCameraStop = true}) async {
+    livePreviewStopped = true;
+    _events.add({'type': 'preview_state', 'state': 'stopped'});
   }
 
   void fireCountdown() {
@@ -140,8 +159,12 @@ void main() {
       expect(chaptered.files.length, 2);
       expect(chaptered.coverFile.filename, 'GOPR0100.MP4');
       expect(
+        chaptered.coverFile.fullResUrl,
+        'http://10.5.5.9/videos/DCIM/100GOPRO/GOPR0100.MP4',
+      );
+      expect(
         chaptered.coverFile.playbackUrl,
-        'http://10.5.5.9:8080/videos/DCIM/100GOPRO/GOPR0100.LRV',
+        'http://10.5.5.9/videos/DCIM/100GOPRO/GOPR0100.LRV',
       );
     });
   });
@@ -215,10 +238,42 @@ void main() {
       expect(controller.status.isRecording, isTrue);
       expect(controller.armedDelaySeconds, 0);
 
+      // Toggle Live Preview OFF and back ON
+      expect(find.text('LIVE'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('toggle_preview_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('OFF'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('toggle_preview_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('LIVE'), findsOneWidget);
+
       // Cleanly disconnect so polling & toast timers stop before test invariants check
       await controller.disconnect();
       await tester.pump(const Duration(seconds: 3));
       expect(find.text('Try Demo Camera (Simulated HERO5)'), findsOneWidget);
+    });
+
+    test('falls back cleanly to in-app countdown if Android Foreground Service throws FGS_ERROR',
+        () async {
+      final bridge = _FakePlatformBridge()..failForegroundService = true;
+      final controller = Hero5Controller(bridge: bridge);
+      addTearDown(() {
+        controller.dispose();
+        bridge.dispose();
+      });
+
+      await controller.initialize();
+      await controller.connectDemoCamera();
+      controller.setArmedDelaySeconds(2);
+
+      // Should NOT throw; falls back to in-app countdown
+      await controller.triggerPrimaryShutter();
+      expect(controller.isCountingDown, isTrue);
+      expect(controller.countdownRemainingSeconds, 2);
+
+      await controller.cancelCountdown();
+      expect(controller.isCountingDown, isFalse);
+      await controller.disconnect();
     });
   });
 }

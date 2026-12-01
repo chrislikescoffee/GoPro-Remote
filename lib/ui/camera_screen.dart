@@ -46,16 +46,19 @@ class CameraScreen extends StatelessWidget {
 
     return Column(
       children: [
-        // Top Telemetry Viewfinder Stage (~40% height)
+        // Top Telemetry Viewfinder Stage (~42% height)
         Expanded(
           flex: 42,
           child: ViewfinderStage(
             status: status,
             previewStream: controller.previewStream,
+            previewEnabled: controller.previewEnabled,
             isDemoMode: controller.isDemoMode,
             isCountingDown: countingDown,
             countdownRemainingSeconds: controller.countdownRemainingSeconds,
             armedDelaySeconds: controller.armedDelaySeconds,
+            onTogglePreview: () => controller.toggleLivePreview(),
+            onRetryPreview: () => controller.retryLivePreview(),
           ),
         ),
 

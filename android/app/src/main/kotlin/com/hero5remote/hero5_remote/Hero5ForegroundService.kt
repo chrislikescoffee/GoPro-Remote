@@ -9,6 +9,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -23,6 +24,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -67,7 +69,7 @@ class Hero5ForegroundService : Service() {
 
     private val downloadQueue = ConcurrentLinkedQueue<DownloadJob>()
     private val downloadExecutor = Executors.newSingleThreadExecutor()
-    private val scheduler = Executors.newSingleThreadScheduledExecutor()
+    private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
 
     private val isDownloading = AtomicBoolean(false)
     private val cancelDownloadsFlag = AtomicBoolean(false)
@@ -95,16 +97,22 @@ class Hero5ForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_ENQUEUE_DOWNLOAD -> {
+                val id = intent.getStringExtra(EXTRA_ID)
+                if (id.isNullOrEmpty()) {
+                    stopIfIdle()
+                    return START_NOT_STICKY
+                }
                 val job = DownloadJob(
-                    id = intent.getStringExtra(EXTRA_ID) ?: return START_NOT_STICKY,
+                    id = id,
                     url = intent.getStringExtra(EXTRA_URL) ?: "",
                     filename = intent.getStringExtra(EXTRA_FILENAME) ?: "GOPRO_MEDIA",
                     isVideo = intent.getBooleanExtra(EXTRA_IS_VIDEO, false),
                     isDemo = intent.getBooleanExtra(EXTRA_IS_DEMO, false)
                 )
+                // Always promote to foreground FIRST before doing any work or checks
+                promoteToForeground("Saving ${job.filename}…", includeCancelDownloads = true)
                 cancelDownloadsFlag.set(false)
                 downloadQueue.add(job)
-                promoteToForeground("Saving ${job.filename}…", includeCancelDownloads = true)
                 drainDownloadQueue()
             }
 
@@ -120,11 +128,20 @@ class Hero5ForegroundService : Service() {
                 val mute = intent.getBooleanExtra(EXTRA_MUTE_CUES, false)
                 val demo = intent.getBooleanExtra(EXTRA_IS_DEMO, false)
                 val label = intent.getStringExtra(EXTRA_MODE_LABEL) ?: "Capture"
+                // Always promote to foreground FIRST before clearing/starting timers
+                promoteToForeground(
+                    "Starting $label in ${formatCountdown(totalSeconds)}",
+                    includeCancelCountdown = true
+                )
                 startCountdown(totalSeconds, mute, demo, label)
             }
 
             ACTION_CANCEL_COUNTDOWN -> {
                 cancelCountdown(emitEvent = true)
+            }
+
+            else -> {
+                stopIfIdle()
             }
         }
         return START_NOT_STICKY
@@ -156,20 +173,27 @@ class Hero5ForegroundService : Service() {
         includeCancelCountdown: Boolean = false,
         includeCancelDownloads: Boolean = false
     ) {
-        val notification = buildNotification(
-            text = text,
-            progress = progress,
-            includeCancelCountdown = includeCancelCountdown,
-            includeCancelDownloads = includeCancelDownloads
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIF_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        try {
+            val notification = buildNotification(
+                text = text,
+                progress = progress,
+                includeCancelCountdown = includeCancelCountdown,
+                includeCancelDownloads = includeCancelDownloads
             )
-        } else {
-            startForeground(NOTIF_ID, notification)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIF_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+        } catch (e: Exception) {
+            NativeEventBus.emit(
+                "countdown_error",
+                mapOf("message" to "Foreground notification error: ${e.message}")
+            )
         }
     }
 
@@ -179,16 +203,19 @@ class Hero5ForegroundService : Service() {
         includeCancelCountdown: Boolean = false,
         includeCancelDownloads: Boolean = false
     ) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(
-            NOTIF_ID,
-            buildNotification(
-                text = text,
-                progress = progress,
-                includeCancelCountdown = includeCancelCountdown,
-                includeCancelDownloads = includeCancelDownloads
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(
+                NOTIF_ID,
+                buildNotification(
+                    text = text,
+                    progress = progress,
+                    includeCancelCountdown = includeCancelCountdown,
+                    includeCancelDownloads = includeCancelDownloads
+                )
             )
-        )
+        } catch (_: Exception) {
+        }
     }
 
     private fun buildNotification(
@@ -207,10 +234,16 @@ class Hero5ForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val smallIcon = if (includeCancelCountdown) {
+            android.R.drawable.ic_lock_idle_alarm
+        } else {
+            android.R.drawable.stat_sys_download
+        }
+
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("Hero5 Remote")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(smallIcon)
             .setContentIntent(openPending)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -218,6 +251,8 @@ class Hero5ForegroundService : Service() {
         if (progress != null) {
             builder.setProgress(100, progress.coerceIn(0, 100), false)
         }
+
+        val cancelIcon = Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel)
 
         if (includeCancelCountdown) {
             val cancelIntent = Intent(this, Hero5ForegroundService::class.java).apply {
@@ -230,7 +265,7 @@ class Hero5ForegroundService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val action = Notification.Action.Builder(
-                null,
+                cancelIcon,
                 "Cancel Countdown",
                 cancelPending
             ).build()
@@ -246,7 +281,7 @@ class Hero5ForegroundService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val action = Notification.Action.Builder(
-                null,
+                cancelIcon,
                 "Cancel",
                 cancelPending
             ).build()
@@ -257,14 +292,17 @@ class Hero5ForegroundService : Service() {
     }
 
     private fun postAlertNotification(title: String, body: String) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val notif = Notification.Builder(this, ALERT_CHANNEL_ID)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setAutoCancel(true)
-            .build()
-        nm.notify(ALERT_NOTIF_ID, notif)
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val notif = Notification.Builder(this, ALERT_CHANNEL_ID)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(ALERT_NOTIF_ID, notif)
+        } catch (_: Exception) {
+        }
     }
 
     // ==================== MEDIA DOWNLOAD QUEUE ====================
@@ -330,8 +368,8 @@ class Hero5ForegroundService : Service() {
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(job.url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12000
-                readTimeout = 20000
+                connectTimeout = 15000
+                readTimeout = 25000
                 requestMethod = "GET"
             }
             val code = conn.responseCode
@@ -403,8 +441,16 @@ class Hero5ForegroundService : Service() {
 
     // ==================== DELAYED START COUNTDOWN ====================
 
+    private fun clearCountdownTimerOnly() {
+        countdownFuture?.cancel(false)
+        countdownFuture = null
+        countdownRemaining = 0
+        releaseWakeLock()
+    }
+
     private fun startCountdown(totalSeconds: Int, muteCues: Boolean, isDemo: Boolean, modeLabel: String) {
-        cancelCountdown(emitEvent = false)
+        // Clear any prior timer WITHOUT calling stopIfIdle()/stopSelf()!
+        clearCountdownTimerOnly()
         acquireWakeLock(totalSeconds)
 
         countdownRemaining = totalSeconds
@@ -412,10 +458,6 @@ class Hero5ForegroundService : Service() {
         countdownDemo = isDemo
         countdownLabel = modeLabel
 
-        promoteToForeground(
-            "Starting $modeLabel in ${formatCountdown(totalSeconds)}",
-            includeCancelCountdown = true
-        )
         NativeEventBus.emit("countdown_tick", mapOf("remainingSeconds" to totalSeconds))
 
         var ticksElapsed = 0
@@ -446,9 +488,7 @@ class Hero5ForegroundService : Service() {
                     }
                 } else {
                     // Time reached 0: fire shutter!
-                    countdownFuture?.cancel(false)
-                    countdownFuture = null
-                    releaseWakeLock()
+                    clearCountdownTimerOnly()
 
                     if (!countdownMute) {
                         playCountdownCue(finalTrigger = true)
@@ -474,10 +514,7 @@ class Hero5ForegroundService : Service() {
     }
 
     private fun cancelCountdown(emitEvent: Boolean) {
-        countdownFuture?.cancel(true)
-        countdownFuture = null
-        countdownRemaining = 0
-        releaseWakeLock()
+        clearCountdownTimerOnly()
         if (emitEvent) {
             NativeEventBus.emit("countdown_cancelled")
         }
@@ -485,10 +522,7 @@ class Hero5ForegroundService : Service() {
     }
 
     private fun abortCountdownWithError(message: String) {
-        countdownFuture?.cancel(false)
-        countdownFuture = null
-        countdownRemaining = 0
-        releaseWakeLock()
+        clearCountdownTimerOnly()
         postAlertNotification("Delayed Capture Aborted", message)
         NativeEventBus.emit("countdown_error", mapOf("message" to message))
         stopIfIdle()
@@ -532,7 +566,12 @@ class Hero5ForegroundService : Service() {
             val durMs = if (finalTrigger) 220 else 110
             val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75)
             tg.startTone(tone, durMs)
-            scheduler.schedule({ tg.release() }, 350, TimeUnit.MILLISECONDS)
+            scheduler.schedule({
+                try {
+                    tg.release()
+                } catch (_: Exception) {
+                }
+            }, 350, TimeUnit.MILLISECONDS)
         } catch (_: Exception) {
         }
 
@@ -580,14 +619,16 @@ class Hero5ForegroundService : Service() {
 
     private fun stopIfIdle() {
         if (!isDownloading.get() && downloadQueue.isEmpty() && countdownFuture == null) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } catch (_: Exception) {
+            }
             stopSelf()
         }
     }
 
     override fun onDestroy() {
-        cancelCountdown(emitEvent = false)
-        releaseWakeLock()
+        clearCountdownTimerOnly()
         downloadExecutor.shutdownNow()
         scheduler.shutdownNow()
         super.onDestroy()

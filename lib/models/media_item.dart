@@ -13,6 +13,7 @@ class MediaFile {
     required this.sizeBytes,
     required this.modifiedAt,
     required this.type,
+    this.baseOrigin = 'http://10.5.5.9',
     this.durationSeconds,
     this.hasLrv = false,
     this.isDemo = false,
@@ -26,6 +27,7 @@ class MediaFile {
   final int sizeBytes;
   final DateTime modifiedAt;
   final MediaType type;
+  final String baseOrigin;
   final int? durationSeconds;
   final bool hasLrv;
   final bool isDemo;
@@ -34,10 +36,10 @@ class MediaFile {
 
   String get relativePath => '/$directory/$filename';
 
-  String get fullResUrl => 'http://10.5.5.9:8080/videos/DCIM/$directory/$filename';
+  String get fullResUrl => '$baseOrigin/videos/DCIM/$directory/$filename';
 
   String get thumbnailUrl =>
-      'http://10.5.5.9/gp/gpMediaMetadata?p=/$directory/$filename';
+      '$baseOrigin/gp/gpMediaMetadata?p=/$directory/$filename';
 
   /// Derives GoPro Hero 5 `.LRV` low-res proxy path for smooth streaming playback.
   /// Hero 5 naming: GOPR0142.MP4 -> GOPR0142.LRV, GP010142.MP4 -> GP010142.LRV.
@@ -47,7 +49,7 @@ class MediaFile {
     final lower = filename.toLowerCase();
     if (lower.endsWith('.mp4')) {
       final lrvName = '${filename.substring(0, filename.length - 4)}.LRV';
-      return 'http://10.5.5.9:8080/videos/DCIM/$directory/$lrvName';
+      return '$baseOrigin/videos/DCIM/$directory/$lrvName';
     }
     return fullResUrl;
   }
@@ -124,8 +126,11 @@ class MediaGroup {
     return '${months[modifiedAt.month - 1]} ${modifiedAt.day}';
   }
 
-  /// Parses GoPro Hero 5 Black `http://10.5.5.9:8080/gp/gpMediaList` JSON into grouped cards.
-  static List<MediaGroup> parseGpMediaList(Map<String, dynamic> json) {
+  /// Parses GoPro Hero 5 Black `http://10.5.5.9/gp/gpMediaList` JSON into grouped cards.
+  static List<MediaGroup> parseGpMediaList(
+    Map<String, dynamic> json, {
+    String baseOrigin = 'http://10.5.5.9',
+  }) {
     final mediaDirs = (json['media'] as List<dynamic>?) ?? const [];
     final groups = <MediaGroup>[];
 
@@ -173,6 +178,7 @@ class MediaGroup {
                 sizeBytes: perPhotoSize > 0 ? perPhotoSize : 4500000,
                 modifiedAt: modDate,
                 type: MediaType.photo,
+                baseOrigin: baseOrigin,
               ),
             );
           }
@@ -196,6 +202,7 @@ class MediaGroup {
           sizeBytes: sizeBytes,
           modifiedAt: modDate,
           type: isVideo ? MediaType.video : MediaType.photo,
+          baseOrigin: baseOrigin,
           hasLrv: isVideo,
         );
 

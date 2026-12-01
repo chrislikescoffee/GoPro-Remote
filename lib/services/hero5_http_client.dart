@@ -5,7 +5,7 @@ import '../models/camera_status.dart';
 import '../models/media_item.dart';
 import 'camera_client.dart';
 
-/// Real GoPro Hero 5 Black Wi-Fi HTTP API client (`10.5.5.9` + `10.5.5.9:8080`).
+/// Real GoPro Hero 5 Black Wi-Fi HTTP API client (`http://10.5.5.9`).
 class Hero5HttpClient implements CameraClient {
   Hero5HttpClient({
     required this.cameraName,
@@ -13,11 +13,14 @@ class Hero5HttpClient implements CameraClient {
   }) : _http = httpClient ?? http.Client();
 
   static const _controlBase = 'http://10.5.5.9/gp/gpControl';
-  static const _mediaListUrl = 'http://10.5.5.9:8080/gp/gpMediaList';
-  static const _timeout = Duration(seconds: 6);
+  static const _primaryMediaOrigin = 'http://10.5.5.9';
+  static const _fallbackMediaOrigin = 'http://10.5.5.9:8080';
+  static const _controlTimeout = Duration(seconds: 6);
+  static const _mediaListTimeout = Duration(seconds: 15);
 
   final http.Client _http;
   int _sessionHilights = 0;
+  String _resolvedMediaOrigin = _primaryMediaOrigin;
 
   @override
   final String cameraName;
@@ -25,8 +28,8 @@ class Hero5HttpClient implements CameraClient {
   @override
   bool get isDemo => false;
 
-  Future<http.Response> _get(String url) async {
-    final res = await _http.get(Uri.parse(url)).timeout(_timeout);
+  Future<http.Response> _get(String url, {Duration timeout = _controlTimeout}) async {
+    final res = await _http.get(Uri.parse(url)).timeout(timeout);
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('HERO5 returned HTTP ${res.statusCode} for $url');
     }
@@ -90,9 +93,30 @@ class Hero5HttpClient implements CameraClient {
 
   @override
   Future<List<MediaGroup>> fetchMediaList() async {
-    final res = await _get(_mediaListUrl);
-    final json = jsonDecode(res.body) as Map<String, dynamic>;
-    return MediaGroup.parseGpMediaList(json);
+    try {
+      final res = await _get(
+        '$_resolvedMediaOrigin/gp/gpMediaList',
+        timeout: _mediaListTimeout,
+      );
+      final json = jsonDecode(res.body) as Map<String, dynamic>;
+      return MediaGroup.parseGpMediaList(json, baseOrigin: _resolvedMediaOrigin);
+    } catch (primaryErr) {
+      // Fallback probe in case a firmware build serves media on :8080 instead of :80
+      final altOrigin = _resolvedMediaOrigin == _primaryMediaOrigin
+          ? _fallbackMediaOrigin
+          : _primaryMediaOrigin;
+      try {
+        final res = await _get(
+          '$altOrigin/gp/gpMediaList',
+          timeout: const Duration(seconds: 8),
+        );
+        _resolvedMediaOrigin = altOrigin;
+        final json = jsonDecode(res.body) as Map<String, dynamic>;
+        return MediaGroup.parseGpMediaList(json, baseOrigin: _resolvedMediaOrigin);
+      } catch (_) {
+        throw primaryErr;
+      }
+    }
   }
 
   @override

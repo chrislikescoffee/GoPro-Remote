@@ -23,19 +23,24 @@ class Hero5Controller extends ChangeNotifier {
     StorageService? storage,
     PreviewStreamService? previewStream,
   })  : _bridge = bridge ?? AndroidPlatformBridge(),
-        _storage = storage ?? StorageService(),
-        previewStream = previewStream ?? PlaceholderPreviewStreamService();
+        _storage = storage ?? StorageService() {
+    this.previewStream = previewStream ?? AndroidPreviewStreamService(_bridge);
+  }
 
   final PlatformBridge _bridge;
   final StorageService _storage;
-  final PreviewStreamService previewStream;
+  late final PreviewStreamService previewStream;
 
   CameraClient? _client;
   StreamSubscription<Map<String, dynamic>>? _nativeEventSub;
+  StreamSubscription<PreviewStreamState>? _previewStateSub;
   Timer? _pollTimer;
   Timer? _fallbackCountdownTimer;
   Timer? _locateOffTimer;
   int _consecutivePollFailures = 0;
+
+  bool _previewEnabled = true;
+  bool _wasRecordingLastPoll = false;
 
   // App-level preferences
   ThemeMode _themeMode = ThemeMode.dark;
@@ -92,6 +97,19 @@ class Hero5Controller extends ChangeNotifier {
   int get activeTabIndex => _activeTabIndex;
   CameraStatus get status => _status;
   bool get locateActive => _locateActive;
+  bool get previewEnabled => _previewEnabled;
+  PreviewStreamState get previewState => previewStream.currentState;
+  int? get previewTextureId => previewStream.textureId;
+  double get previewAspectRatio => previewStream.aspectRatio;
+  String? get previewErrorMessage => previewStream.errorMessage;
+
+  /// HERO5 Black hardware pauses UDP live preview when recording 4K or >=120fps.
+  bool get _isHighResRecording {
+    if (!_status.isRecording) return false;
+    final resId = _status.settings.resolutionId;
+    final fpsId = _status.settings.fpsId;
+    return resId == 1 /* 4K */ || fpsId == 1 /* 120fps */;
+  }
 
   int get armedDelaySeconds => _armedDelaySeconds;
   int get countdownRemainingSeconds => _countdownRemainingSeconds;
@@ -140,6 +158,7 @@ class Hero5Controller extends ChangeNotifier {
     } catch (_) {
       // Safe fallback in non-Android / unit test environments
     }
+    _previewStateSub = previewStream.stateStream.listen((_) => notifyListeners());
     notifyListeners();
   }
 
@@ -168,9 +187,36 @@ class Hero5Controller extends ChangeNotifier {
   void setActiveTab(int index) {
     if (_activeTabIndex == index) return;
     _activeTabIndex = index;
-    if (index == 1 && isConnected && _mediaGroups.isEmpty) {
-      refreshMedia();
+    if (index == 1) {
+      // Pause live preview while browsing Media to free HERO5 Wi-Fi bandwidth
+      unawaited(previewStream.stopPreview(sendCameraStop: true));
+      if (isConnected && _mediaGroups.isEmpty) {
+        refreshMedia();
+      }
+    } else if (index == 0 && isConnected && _previewEnabled) {
+      unawaited(previewStream.startPreview(isDemo: isDemoMode));
     }
+    notifyListeners();
+  }
+
+  Future<void> toggleLivePreview() async {
+    _previewEnabled = !_previewEnabled;
+    if (!isConnected || _activeTabIndex != 0) {
+      notifyListeners();
+      return;
+    }
+    if (_previewEnabled) {
+      await previewStream.startPreview(isDemo: isDemoMode);
+    } else {
+      await previewStream.stopPreview(sendCameraStop: true);
+    }
+    notifyListeners();
+  }
+
+  Future<void> retryLivePreview() async {
+    if (!isConnected || _activeTabIndex != 0) return;
+    _previewEnabled = true;
+    await previewStream.startPreview(isDemo: isDemoMode);
     notifyListeners();
   }
 
@@ -321,8 +367,12 @@ class Hero5Controller extends ChangeNotifier {
       _connectionStepMessage = '';
       _consecutivePollFailures = 0;
       _activeTabIndex = 0;
+      _wasRecordingLastPoll = status.isRecording;
       _startPolling();
       notifyListeners();
+      if (_previewEnabled) {
+        unawaited(previewStream.startPreview(isDemo: false));
+      }
       unawaited(refreshMedia());
     } catch (_) {
       client.dispose();
@@ -346,7 +396,11 @@ class Hero5Controller extends ChangeNotifier {
     _savedMediaIds.add('100GOPRO/GOPR0135.JPG');
 
     _mediaGroups = await demo.fetchMediaList();
+    _wasRecordingLastPoll = false;
     _startPolling();
+    if (_previewEnabled) {
+      unawaited(previewStream.startPreview(isDemo: true));
+    }
     _emitNotice('Connected to Simulated HERO5 Black');
     notifyListeners();
   }
@@ -355,6 +409,7 @@ class Hero5Controller extends ChangeNotifier {
     if (_isCountingDown) {
       await cancelCountdown();
     }
+    await previewStream.stopPreview(sendCameraStop: !isDemoMode && !putCameraToSleep);
     if (putCameraToSleep && _client != null) {
       try {
         if (_status.isRecording) {
@@ -403,8 +458,18 @@ class Hero5Controller extends ChangeNotifier {
       try {
         final next = await client.fetchStatus();
         _consecutivePollFailures = 0;
+        final stoppedRecording = _wasRecordingLastPoll && !next.isRecording;
+        _wasRecordingLastPoll = next.isRecording;
         _status = next;
         notifyListeners();
+
+        // Auto-resume live preview once high-res recording finishes
+        if (stoppedRecording &&
+            _activeTabIndex == 0 &&
+            _previewEnabled &&
+            previewStream.currentState == PreviewStreamState.pausedByHighResRecording) {
+          unawaited(previewStream.startPreview(isDemo: isDemoMode));
+        }
       } catch (_) {
         _consecutivePollFailures += 1;
         if (_consecutivePollFailures >= 4) {
@@ -444,6 +509,10 @@ class Hero5Controller extends ChangeNotifier {
       await client.setSubMode(subMode);
       _status = _status.copyWith(subMode: subMode);
       notifyListeners();
+      if (_activeTabIndex == 0 && _previewEnabled && !isDemoMode) {
+        // Restart Hero 5 preview after mode switch so stream format stays in sync
+        unawaited(previewStream.startPreview(isDemo: false));
+      }
     } catch (e) {
       _emitNotice('Failed to change mode: ${_cleanError(e)}');
     }
@@ -507,11 +576,13 @@ class Hero5Controller extends ChangeNotifier {
       } on MissingPluginException {
         // Pure-Dart fallback for widget/unit tests without Android ForegroundService
         _startFallbackCountdown(totalSeconds);
+      } on PlatformException {
+        // Graceful fallback if OS restricts foreground service launch (e.g., OEM battery saver)
+        _startFallbackCountdown(totalSeconds);
+        _emitNotice('Countdown running in-app (keep screen open)');
       } catch (e) {
-        _isCountingDown = false;
-        _countdownRemainingSeconds = 0;
-        _emitNotice('Could not start countdown: ${_cleanError(e)}');
-        notifyListeners();
+        _startFallbackCountdown(totalSeconds);
+        _emitNotice('Countdown running in-app (keep screen open)');
       }
       return;
     }
@@ -843,6 +914,15 @@ class Hero5Controller extends ChangeNotifier {
         _emitAlert('Delayed Capture Aborted', msg);
         notifyListeners();
         break;
+
+      case 'preview_state':
+      case 'preview_video_size':
+        previewStream.handleNativeEvent(
+          event,
+          isHighResRecording: _isHighResRecording,
+        );
+        notifyListeners();
+        break;
     }
   }
 
@@ -859,6 +939,7 @@ class Hero5Controller extends ChangeNotifier {
     _fallbackCountdownTimer?.cancel();
     _locateOffTimer?.cancel();
     _nativeEventSub?.cancel();
+    _previewStateSub?.cancel();
     _client?.dispose();
     previewStream.dispose();
     super.dispose();

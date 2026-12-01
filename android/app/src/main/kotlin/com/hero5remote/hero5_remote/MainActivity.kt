@@ -4,12 +4,15 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
+@OptIn(UnstableApi::class)
 class MainActivity : FlutterActivity() {
 
     companion object {
@@ -20,12 +23,14 @@ class MainActivity : FlutterActivity() {
 
     private lateinit var bleManager: GoProBleManager
     private lateinit var wifiManager: GoProWifiManager
+    private lateinit var previewPlayer: GoProPreviewPlayer
     private var pendingPermissionResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         bleManager = GoProBleManager(applicationContext)
         wifiManager = GoProWifiManager(applicationContext)
+        previewPlayer = GoProPreviewPlayer(applicationContext, flutterEngine.renderer)
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL)
             .setStreamHandler(object : EventChannel.StreamHandler {
@@ -90,8 +95,22 @@ class MainActivity : FlutterActivity() {
             }
 
             "unbindWifi" -> {
+                previewPlayer.stop(sendCameraStop = false)
                 wifiManager.unbindNetwork()
                 bleManager.disconnectGatt()
+                result.success(true)
+            }
+
+            "startLivePreview" -> {
+                previewPlayer.start(
+                    onStarted = { textureId -> result.success(textureId) },
+                    onError = { err -> result.error("PREVIEW_ERROR", err, null) }
+                )
+            }
+
+            "stopLivePreview" -> {
+                val sendStop = call.argument<Boolean>("sendCameraStop") ?: true
+                previewPlayer.stop(sendCameraStop = sendStop)
                 result.success(true)
             }
 
@@ -110,15 +129,22 @@ class MainActivity : FlutterActivity() {
                     putExtra(Hero5ForegroundService.EXTRA_IS_VIDEO, isVideo)
                     putExtra(Hero5ForegroundService.EXTRA_IS_DEMO, isDemo)
                 }
-                applicationContext.startForegroundService(intent)
-                result.success(true)
+                try {
+                    applicationContext.startForegroundService(intent)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("FGS_ERROR", "Could not start download service: ${e.message}", null)
+                }
             }
 
             "cancelDownloads" -> {
                 val intent = Intent(applicationContext, Hero5ForegroundService::class.java).apply {
                     action = Hero5ForegroundService.ACTION_CANCEL_DOWNLOADS
                 }
-                applicationContext.startService(intent)
+                try {
+                    applicationContext.startService(intent)
+                } catch (_: Exception) {
+                }
                 result.success(true)
             }
 
@@ -135,15 +161,22 @@ class MainActivity : FlutterActivity() {
                     putExtra(Hero5ForegroundService.EXTRA_IS_DEMO, isDemo)
                     putExtra(Hero5ForegroundService.EXTRA_MODE_LABEL, modeLabel)
                 }
-                applicationContext.startForegroundService(intent)
-                result.success(true)
+                try {
+                    applicationContext.startForegroundService(intent)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("FGS_ERROR", "Could not start countdown service: ${e.message}", null)
+                }
             }
 
             "cancelCountdown" -> {
                 val intent = Intent(applicationContext, Hero5ForegroundService::class.java).apply {
                     action = Hero5ForegroundService.ACTION_CANCEL_COUNTDOWN
                 }
-                applicationContext.startService(intent)
+                try {
+                    applicationContext.startService(intent)
+                } catch (_: Exception) {
+                }
                 result.success(true)
             }
 
@@ -186,6 +219,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        previewPlayer.dispose()
         bleManager.stopScan()
         bleManager.disconnectGatt()
         super.onDestroy()

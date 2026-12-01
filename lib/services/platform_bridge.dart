@@ -35,6 +35,9 @@ abstract class PlatformBridge {
     required String modeLabel,
   });
   Future<void> cancelCountdown();
+
+  Future<int?> startLivePreview();
+  Future<void> stopLivePreview({bool sendCameraStop = true});
 }
 
 /// Android 10+ (API 29+) implementation backed by Kotlin MethodChannel & EventChannel.
@@ -143,5 +146,19 @@ class AndroidPlatformBridge implements PlatformBridge {
   @override
   Future<void> cancelCountdown() async {
     await _method.invokeMethod<void>('cancelCountdown');
+  }
+
+  @override
+  Future<int?> startLivePreview() async {
+    final id = await _method.invokeMethod<int>('startLivePreview');
+    return id;
+  }
+
+  @override
+  Future<void> stopLivePreview({bool sendCameraStop = true}) async {
+    await _method.invokeMethod<void>(
+      'stopLivePreview',
+      {'sendCameraStop': sendCameraStop},
+    );
   }
 }
