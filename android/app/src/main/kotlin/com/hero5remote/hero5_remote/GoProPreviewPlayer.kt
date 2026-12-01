@@ -5,10 +5,12 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -24,9 +26,10 @@ import java.util.concurrent.Executors
 
 /**
  * Low-latency GoPro Hero 5 Black Live Viewfinder Player:
- * - Allocates Flutter SurfaceTexture & binds UDP :8554 FIRST (with immediate `_GPHD_` keep-alive)
- * - Then triggers `gp/gpControl/execute?p1=gpStream&a1=proto_v2&c1=restart` so zero initial keyframes are lost
- * - Uses explicit `MimeTypes.VIDEO_MP2T` so Media3 jumps directly to TsExtractor without slow multi-format sniffing
+ * - Pre-sizes Flutter SurfaceTexture (848x480) and binds UDP :8554 FIRST
+ * - Disables audio/text/metadata tracks so ExoPlayer NEVER stalls in STATE_BUFFERING
+ *   waiting for missing/sparse GoPro preview audio packets
+ * - Triggers `gp/gpControl/execute?p1=gpStream&a1=proto_v2&c1=restart` right after socket bind
  */
 @UnstableApi
 class GoProPreviewPlayer(
@@ -59,8 +62,9 @@ class GoProPreviewPlayer(
         NativeEventBus.emit("preview_state", mapOf("state" to "starting"))
 
         try {
-            // 1. Allocate Flutter SurfaceTexture and prepare ExoPlayer FIRST so UDP :8554 binds immediately
+            // 1. Allocate Flutter SurfaceTexture with HERO5 preview default buffer size (848x480)
             val entry = textureRegistry.createSurfaceTexture()
+            entry.surfaceTexture().setDefaultBufferSize(848, 480)
             val surf = Surface(entry.surfaceTexture())
             surfaceEntry = entry
             surface = surf
@@ -68,10 +72,10 @@ class GoProPreviewPlayer(
 
             val loadControl = DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    /* minBufferMs = */ 250,
+                    /* minBufferMs = */ 150,
                     /* maxBufferMs = */ 800,
-                    /* bufferForPlaybackMs = */ 150,
-                    /* bufferForPlaybackAfterRebufferMs = */ 250
+                    /* bufferForPlaybackMs = */ 100,
+                    /* bufferForPlaybackAfterRebufferMs = */ 150
                 )
                 .build()
 
@@ -79,10 +83,10 @@ class GoProPreviewPlayer(
             val extractorsFactory = DefaultExtractorsFactory()
                 .setTsExtractorFlags(
                     DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                        DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                        DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
+                        DefaultTsPayloadReaderFactory.FLAG_IGNORE_AAC_STREAM
                 )
 
-            // Explicit VIDEO_MP2T MIME type skips slow format sniffing on live UDP streams
             val mediaItem = MediaItem.Builder()
                 .setUri(Uri.parse("udp://@:8554"))
                 .setMimeType(MimeTypes.VIDEO_MP2T)
@@ -97,17 +101,51 @@ class GoProPreviewPlayer(
                 .setLoadControl(loadControl)
                 .build()
 
+            // Video-only selection: prevents ExoPlayer from blocking forever on absent/sparse audio
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_METADATA, true)
+                .build()
+
             player.volume = 0f
             player.setVideoSurface(surf)
             player.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (currentGen != generation) return
+                    val stateName = when (playbackState) {
+                        Player.STATE_IDLE -> "IDLE"
+                        Player.STATE_BUFFERING -> "BUFFERING"
+                        Player.STATE_READY -> "READY"
+                        Player.STATE_ENDED -> "ENDED"
+                        else -> "UNKNOWN($playbackState)"
+                    }
+                    PreviewDiagnostics.playbackState = stateName
+                    if (playbackState == Player.STATE_READY && player.videoSize.width > 0) {
+                        NativeEventBus.emit("preview_state", mapOf("state" to "streaming"))
+                    }
+                }
+
+                override fun onTracksChanged(tracks: Tracks) {
+                    if (currentGen != generation) return
+                    val summary = tracks.groups.joinToString("; ") { grp ->
+                        val fmt = if (grp.length > 0) grp.getTrackFormat(0) else null
+                        "${fmt?.sampleMimeType ?: "type=${grp.type}"}(${fmt?.width ?: 0}x${fmt?.height ?: 0},sel=${grp.isSelected})"
+                    }
+                    PreviewDiagnostics.tracksSummary = summary
+                }
+
                 override fun onRenderedFirstFrame() {
                     if (currentGen != generation) return
+                    PreviewDiagnostics.renderedFirstFrame = true
                     NativeEventBus.emit("preview_state", mapOf("state" to "streaming"))
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
                     if (currentGen != generation) return
                     if (videoSize.width > 0 && videoSize.height > 0) {
+                        PreviewDiagnostics.videoSize = "${videoSize.width}x${videoSize.height}"
                         entry.surfaceTexture().setDefaultBufferSize(
                             videoSize.width,
                             videoSize.height

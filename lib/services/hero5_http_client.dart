@@ -109,13 +109,83 @@ class Hero5HttpClient implements CameraClient {
           continue;
         }
         _resolvedMediaOrigin = origin;
-        return MediaGroup.parseGpMediaList(decoded, baseOrigin: origin);
+        final groups = MediaGroup.parseGpMediaList(decoded, baseOrigin: origin);
+        if (groups.isNotEmpty) {
+          return groups;
+        }
+        // gpMediaList returned empty "media":[] — fall back to scraping /videos/DCIM/ directly!
+        final dcimGroups = await _scrapeDcimDirectory(origin);
+        if (dcimGroups.isNotEmpty) {
+          return dcimGroups;
+        }
+        final altOrigin = origin == _primaryMediaOrigin ? _fallbackMediaOrigin : _primaryMediaOrigin;
+        final altDcimGroups = await _scrapeDcimDirectory(altOrigin);
+        if (altDcimGroups.isNotEmpty) {
+          _resolvedMediaOrigin = altOrigin;
+          return altDcimGroups;
+        }
+        return groups;
       } catch (e) {
         errors.add('$origin → ${e.toString().replaceFirst('Exception: ', '')}');
       }
     }
 
     throw Exception(errors.join(' | '));
+  }
+
+  /// Fallback media discovery when HERO5 `gpMediaList` database is empty/desynced:
+  /// parses GoPro's built-in HTTP directory listing at `/videos/DCIM/` and its subfolders.
+  Future<List<MediaGroup>> _scrapeDcimDirectory(String origin) async {
+    try {
+      final rootRes = await _get('$origin/videos/DCIM/', timeout: const Duration(seconds: 8));
+      final hrefPattern = RegExp(r'href\s*=\s*"([^"]+)"', caseSensitive: false);
+      final subDirs = <String>[];
+      for (final m in hrefPattern.allMatches(rootRes.body)) {
+        final href = m.group(1) ?? '';
+        if (href.isEmpty || href.startsWith('..') || href.startsWith('/') || href.startsWith('?')) {
+          continue;
+        }
+        if (href.endsWith('/')) {
+          subDirs.add(href.substring(0, href.length - 1));
+        }
+      }
+
+      if (subDirs.isEmpty) {
+        // Probe standard 100GOPRO directly just in case root index omits links
+        subDirs.add('100GOPRO');
+      }
+
+      final syntheticMedia = <Map<String, dynamic>>[];
+      for (final dir in subDirs) {
+        try {
+          final dirRes = await _get('$origin/videos/DCIM/$dir/', timeout: const Duration(seconds: 8));
+          final filenames = <String>{};
+          for (final m in hrefPattern.allMatches(dirRes.body)) {
+            final href = m.group(1) ?? '';
+            final clean = href.split('/').last.split('?').first;
+            final upper = clean.toUpperCase();
+            if (upper.endsWith('.MP4') || upper.endsWith('.JPG') || upper.endsWith('.JPEG')) {
+              filenames.add(clean);
+            }
+          }
+          if (filenames.isNotEmpty) {
+            syntheticMedia.add({
+              'd': dir,
+              'fs': filenames
+                  .map((name) => <String, dynamic>{'n': name, 's': '0', 'mod': '0'})
+                  .toList(),
+            });
+          }
+        } catch (_) {
+          // Skip inaccessible subfolder
+        }
+      }
+
+      if (syntheticMedia.isEmpty) return const [];
+      return MediaGroup.parseGpMediaList({'media': syntheticMedia}, baseOrigin: origin);
+    } catch (_) {
+      return const [];
+    }
   }
 
   @override
@@ -130,6 +200,8 @@ class Hero5HttpClient implements CameraClient {
       ('Control Status (:80)', '$_controlBase/status'),
       ('Media List (:80)', '$_primaryMediaOrigin/gp/gpMediaList'),
       ('Media List (:8080)', '$_fallbackMediaOrigin/gp/gpMediaList'),
+      ('DCIM Index (:80)', '$_primaryMediaOrigin/videos/DCIM/'),
+      ('DCIM Index (:8080)', '$_fallbackMediaOrigin/videos/DCIM/'),
     ];
     final results = <DiagnosticProbeResult>[];
     for (final (label, url) in targets) {

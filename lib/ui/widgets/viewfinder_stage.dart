@@ -56,8 +56,8 @@ class ViewfinderStage extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Live Video Texture Layer (real HERO5 UDP stream or Demo simulated canvas)
-          if (previewEnabled && pState == PreviewStreamState.streaming && textureId != null)
+          // 1. Live Video Texture Layer — mounted as soon as textureId is allocated so SurfaceTexture consumer is ready before frame #1!
+          if (previewEnabled && textureId != null && (pState == PreviewStreamState.starting || pState == PreviewStreamState.streaming))
             Center(
               child: FittedBox(
                 fit: BoxFit.contain,

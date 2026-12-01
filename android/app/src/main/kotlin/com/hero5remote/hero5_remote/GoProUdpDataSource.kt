@@ -23,29 +23,44 @@ object PreviewDiagnostics {
     @Volatile var streamRestartHttpCode: Int = 0
     @Volatile var firstPacketHex: String = ""
     @Volatile var lastError: String = ""
+    @Volatile var playbackState: String = "IDLE"
+    @Volatile var tracksSummary: String = ""
+    @Volatile var videoSize: String = ""
+    @Volatile var renderedFirstFrame: Boolean = false
     val keepAlivesSent = AtomicLong(0)
     val packetsReceived = AtomicLong(0)
     val bytesReceived = AtomicLong(0)
     val strippedHeaderPackets = AtomicLong(0)
+    val droppedNonTsPackets = AtomicLong(0)
 
     fun reset() {
         socketBound = false
         streamRestartHttpCode = 0
         firstPacketHex = ""
         lastError = ""
+        playbackState = "IDLE"
+        tracksSummary = ""
+        videoSize = ""
+        renderedFirstFrame = false
         keepAlivesSent.set(0)
         packetsReceived.set(0)
         bytesReceived.set(0)
         strippedHeaderPackets.set(0)
+        droppedNonTsPackets.set(0)
     }
 
     fun snapshot(): Map<String, Any> = mapOf(
         "socketBound" to socketBound,
         "streamRestartHttpCode" to streamRestartHttpCode,
+        "playbackState" to playbackState,
+        "renderedFirstFrame" to renderedFirstFrame,
+        "videoSize" to videoSize,
+        "tracksSummary" to tracksSummary,
         "keepAlivesSent" to keepAlivesSent.get(),
         "packetsReceived" to packetsReceived.get(),
         "bytesReceived" to bytesReceived.get(),
         "strippedHeaderPackets" to strippedHeaderPackets.get(),
+        "droppedNonTsPackets" to droppedNonTsPackets.get(),
         "firstPacketHex" to firstPacketHex,
         "lastError" to lastError
     )
@@ -56,8 +71,8 @@ object PreviewDiagnostics {
  * - Binds a single UDP socket on local port 8554 (reuseAddress = true)
  * - Immediately sends GoPro's `_GPHD_:0:0:2:0.000000\n` keep-alive to 10.5.5.9:8554
  *   and repeats every 2.5 seconds from that exact socket
- * - Automatically detects & strips HERO5's 12-byte RTP/proprietary header when present
- *   so every MPEG-TS payload delivered to Media3's TsExtractor aligns cleanly on sync byte 0x47
+ * - Strips HERO5's 12-byte proprietary UDP header (`4C 00 ...`) and drops any non-MPEG-TS
+ *   packets so Media3's TsExtractor receives pure 188-byte `0x47`-aligned TS frames
  */
 @UnstableApi
 class GoProUdpDataSource(
@@ -70,6 +85,7 @@ class GoProUdpDataSource(
         private val KEEP_ALIVE_BYTES = "_GPHD_:0:0:2:0.000000\n".toByteArray(StandardCharsets.US_ASCII)
         private const val MAX_PACKET_SIZE = 4096
         private const val TS_SYNC_BYTE: Byte = 0x47
+        private const val TS_PACKET_SIZE = 188
     }
 
     private var uri: Uri? = null
@@ -102,7 +118,6 @@ class GoProUdpDataSource(
             payloadRemaining = 0
             PreviewDiagnostics.socketBound = true
 
-            // Send first keep-alive immediately so camera registers our bound UDP port
             sendKeepAliveOnce(sock)
             startKeepAliveLoop(sock)
             transferStarted(dataSpec)
@@ -149,23 +164,26 @@ class GoProUdpDataSource(
         keepAliveThread = thread
     }
 
+    /**
+     * Returns byte offset of first valid 0x47 MPEG-TS sync byte, or -1 if not a TS packet.
+     */
     private fun findTsSyncOffset(buf: ByteArray, len: Int): Int {
-        if (len <= 0) return 0
-        // Fast path: raw MPEG-TS starts directly with 0x47
-        if (buf[0] == TS_SYNC_BYTE) return 0
-        // GoPro HERO5 RTP/proprietary 12-byte header before MPEG-TS
-        if (len > 12 && buf[12] == TS_SYNC_BYTE) return 12
-        // Scan first 32 bytes for a valid 0x47 sync byte (preferring 188-byte stride match)
-        val maxScan = min(len - 1, 32)
-        for (i in 1..maxScan) {
+        if (len < TS_PACKET_SIZE) return -1
+        // Raw MPEG-TS
+        if (buf[0] == TS_SYNC_BYTE && (len == TS_PACKET_SIZE || buf[TS_PACKET_SIZE] == TS_SYNC_BYTE)) {
+            return 0
+        }
+        // GoPro HERO5 12-byte proprietary UDP header before 7 x 188-byte TS packets
+        if (len >= 12 + TS_PACKET_SIZE && buf[12] == TS_SYNC_BYTE) {
+            return 12
+        }
+        val maxScan = min(len - TS_PACKET_SIZE, 32)
+        for (i in 0..maxScan) {
             if (buf[i] == TS_SYNC_BYTE) {
-                if (i + 188 < len && buf[i + 188] == TS_SYNC_BYTE) return i
+                if (i + TS_PACKET_SIZE < len && buf[i + TS_PACKET_SIZE] == TS_SYNC_BYTE) return i
             }
         }
-        for (i in 1..maxScan) {
-            if (buf[i] == TS_SYNC_BYTE) return i
-        }
-        return 0
+        return -1
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -194,15 +212,25 @@ class GoProUdpDataSource(
             }
 
             val syncOffset = findTsSyncOffset(packetBuffer, rawLen)
+            if (syncOffset < 0) {
+                PreviewDiagnostics.droppedNonTsPackets.incrementAndGet()
+                continue
+            }
             if (syncOffset > 0) {
                 PreviewDiagnostics.strippedHeaderPackets.incrementAndGet()
             }
-            payloadOffset = syncOffset
-            payloadLength = rawLen - syncOffset
-            payloadRemaining = payloadLength
-            if (payloadRemaining > 0) {
-                bytesTransferred(payloadRemaining)
+            val availableTs = rawLen - syncOffset
+            // Trim to whole 188-byte MPEG-TS frames so byte alignment never drifts
+            val alignedLen = (availableTs / TS_PACKET_SIZE) * TS_PACKET_SIZE
+            if (alignedLen <= 0) {
+                PreviewDiagnostics.droppedNonTsPackets.incrementAndGet()
+                continue
             }
+
+            payloadOffset = syncOffset
+            payloadLength = alignedLen
+            payloadRemaining = alignedLen
+            bytesTransferred(alignedLen)
         }
 
         val readPos = payloadOffset + (payloadLength - payloadRemaining)
