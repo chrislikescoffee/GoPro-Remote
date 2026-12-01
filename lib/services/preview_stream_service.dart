@@ -23,7 +23,7 @@ abstract class PreviewStreamService {
 
   Stream<PreviewStreamState> get stateStream;
 
-  Future<void> startPreview({required bool isDemo});
+  Future<void> startPreview();
   Future<void> stopPreview({bool sendCameraStop = true});
   void handleNativeEvent(Map<String, dynamic> event, {required bool isHighResRecording});
   void markPausedByHighResRecording();
@@ -41,7 +41,6 @@ class AndroidPreviewStreamService implements PreviewStreamService {
   int? _textureId;
   double _aspectRatio = 16 / 9;
   String? _errorMessage;
-  bool _isDemo = false;
 
   @override
   PreviewStreamState get currentState => _state;
@@ -70,16 +69,8 @@ class AndroidPreviewStreamService implements PreviewStreamService {
   }
 
   @override
-  Future<void> startPreview({required bool isDemo}) async {
-    _isDemo = isDemo;
+  Future<void> startPreview() async {
     _errorMessage = null;
-
-    if (isDemo) {
-      _textureId = null;
-      _setState(PreviewStreamState.streaming);
-      return;
-    }
-
     _setState(PreviewStreamState.starting);
     try {
       final id = await _bridge.startLivePreview();
@@ -98,14 +89,11 @@ class AndroidPreviewStreamService implements PreviewStreamService {
 
   @override
   Future<void> stopPreview({bool sendCameraStop = true}) async {
-    final wasDemo = _isDemo;
     _textureId = null;
     _setState(PreviewStreamState.stopped);
-    if (!wasDemo) {
-      try {
-        await _bridge.stopLivePreview(sendCameraStop: sendCameraStop);
-      } catch (_) {}
-    }
+    try {
+      await _bridge.stopLivePreview(sendCameraStop: sendCameraStop);
+    } catch (_) {}
   }
 
   @override

@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 enum MediaType { video, photo }
 
 enum MediaStackType { none, chapters, burst, timeLapse }
@@ -16,9 +14,6 @@ class MediaFile {
     this.baseOrigin = 'http://10.5.5.9',
     this.durationSeconds,
     this.hasLrv = false,
-    this.isDemo = false,
-    this.demoPalette,
-    this.demoLabel,
   });
 
   final String id; // e.g. "100GOPRO/GOPR0001.MP4"
@@ -30,9 +25,6 @@ class MediaFile {
   final String baseOrigin;
   final int? durationSeconds;
   final bool hasLrv;
-  final bool isDemo;
-  final List<Color>? demoPalette;
-  final String? demoLabel;
 
   String get relativePath => '/$directory/$filename';
 

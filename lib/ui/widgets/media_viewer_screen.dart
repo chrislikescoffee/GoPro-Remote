@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import '../../controllers/hero5_controller.dart';
@@ -10,7 +9,6 @@ import 'media_thumbnail.dart';
 /// Full-screen media viewer:
 /// - Pinch-to-zoom InteractiveViewer for photos
 /// - Smooth `.LRV` low-res proxy streaming playback via ExoPlayer (with `.MP4` fallback)
-///   plus interactive demo playback when in Demo Camera mode.
 class MediaViewerScreen extends StatefulWidget {
   const MediaViewerScreen({
     super.key,
@@ -31,31 +29,12 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
   bool _usingFallbackMp4 = false;
   String? _videoError;
 
-  // Interactive simulated player for Demo Mode
-  bool _demoPlaying = true;
-  double _demoPosition = 0.25;
-  Timer? _demoTimer;
-
   @override
   void initState() {
     super.initState();
     if (widget.file.type == MediaType.video) {
-      if (widget.file.isDemo) {
-        _startDemoPlayback();
-      } else {
-        _initVideoPlayer(useFallbackMp4: false);
-      }
+      _initVideoPlayer(useFallbackMp4: false);
     }
-  }
-
-  void _startDemoPlayback() {
-    _demoTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
-      if (!_demoPlaying || !mounted) return;
-      setState(() {
-        _demoPosition += 0.015;
-        if (_demoPosition >= 1.0) _demoPosition = 0.0;
-      });
-    });
   }
 
   Future<void> _initVideoPlayer({required bool useFallbackMp4}) async {
@@ -100,7 +79,6 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
 
   @override
   void dispose() {
-    _demoTimer?.cancel();
     _videoController?.dispose();
     super.dispose();
   }
@@ -199,7 +177,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
                           final ok = await showDeleteConfirmDialog(context, 1);
                           if (ok && context.mounted) {
                             await widget.controller.deleteFiles([file]);
-                            if (context.mounted) Navigator.of(context).pop();
+                            if (context.mounted) Navigator.of(ctxOrSelf(context)).pop();
                           }
                         },
                         icon: Icon(Icons.delete_outline_rounded, color: c.red),
@@ -220,6 +198,8 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
     );
   }
 
+  BuildContext ctxOrSelf(BuildContext context) => context;
+
   Widget _buildPhotoViewer(MediaFile file) {
     return InteractiveViewer(
       minScale: 1.0,
@@ -230,13 +210,11 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
           aspectRatio: 4 / 3,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(14),
-            child: file.isDemo
-                ? MediaThumbnail(file: file)
-                : Image.network(
-                    file.fullResUrl,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => MediaThumbnail(file: file, fit: BoxFit.contain),
-                  ),
+            child: Image.network(
+              file.fullResUrl,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => MediaThumbnail(file: file, fit: BoxFit.contain),
+            ),
           ),
         ),
       ),
@@ -244,79 +222,6 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
   }
 
   Widget _buildVideoViewer(AppColors c, MediaFile file) {
-    if (file.isDemo) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    MediaThumbnail(file: file),
-                    Positioned(
-                      top: 10,
-                      right: 10,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.65),
-                          borderRadius: BorderRadius.circular(99),
-                          border: Border.all(color: c.cyanBorder),
-                        ),
-                        child: Text(
-                          'LRV Fast Proxy (Demo)',
-                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: c.cyan),
-                        ),
-                      ),
-                    ),
-                    Center(
-                      child: IconButton.filled(
-                        onPressed: () => setState(() => _demoPlaying = !_demoPlaying),
-                        icon: Icon(_demoPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 34),
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.black54,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.all(14),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                IconButton(
-                  onPressed: () => setState(() => _demoPlaying = !_demoPlaying),
-                  icon: Icon(
-                    _demoPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    color: Colors.white,
-                  ),
-                ),
-                Expanded(
-                  child: Slider(
-                    value: _demoPosition,
-                    activeColor: c.cyan,
-                    onChanged: (v) => setState(() => _demoPosition = v),
-                  ),
-                ),
-                Text(
-                  file.formattedDuration ?? '01:00',
-                  style: const TextStyle(fontFamily: 'monospace', color: Colors.white70, fontSize: 12),
-                ),
-              ],
-            ),
-          ],
-        ),
-      );
-    }
-
     if (_videoInitializing) {
       return Column(
         mainAxisSize: MainAxisSize.min,

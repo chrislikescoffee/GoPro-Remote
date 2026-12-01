@@ -7,8 +7,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hero5_remote/controllers/hero5_controller.dart';
 import 'package:hero5_remote/main.dart';
 import 'package:hero5_remote/models/camera_mode.dart';
+import 'package:hero5_remote/models/camera_settings.dart';
 import 'package:hero5_remote/models/camera_status.dart';
 import 'package:hero5_remote/models/media_item.dart';
+import 'package:hero5_remote/services/camera_client.dart';
 import 'package:hero5_remote/services/platform_bridge.dart';
 
 class _FakePlatformBridge implements PlatformBridge {
@@ -34,7 +36,7 @@ class _FakePlatformBridge implements PlatformBridge {
 
   @override
   Future<BleWifiCredentials> wakeAndReadWifiCredentials(String bleAddress) async =>
-      const BleWifiCredentials(ssid: 'GP2491', password: 'demo');
+      const BleWifiCredentials(ssid: 'GP0583', password: 'test');
 
   @override
   Future<void> connectToWifiAp(String ssid, String password) async {}
@@ -51,7 +53,6 @@ class _FakePlatformBridge implements PlatformBridge {
     required String url,
     required String filename,
     required bool isVideo,
-    required bool isDemo,
   }) async {
     throw MissingPluginException();
   }
@@ -64,7 +65,6 @@ class _FakePlatformBridge implements PlatformBridge {
     required int delaySeconds,
     required bool muteCues,
     required bool cameraWarningBeep,
-    required bool isDemo,
     required String modeLabel,
   }) async {
     if (failForegroundService) {
@@ -101,10 +101,78 @@ class _FakePlatformBridge implements PlatformBridge {
       };
 
   void fireCountdown() {
-    _events.add({'type': 'countdown_fired', 'demo': true});
+    _events.add({'type': 'countdown_fired'});
   }
 
   void dispose() => _events.close();
+}
+
+class _FakeCameraClient implements CameraClient {
+  CameraStatus _status = const CameraStatus(
+    cameraName: 'HERO5 Black',
+    batteryPercent: 80,
+    sdRemainingKB: 30000000,
+    remainingVideoSeconds: 3600,
+    remainingPhotos: 2000,
+    subMode: Hero5SubMode.video,
+    settings: Hero5Settings(),
+  );
+
+  @override
+  String get cameraName => _status.cameraName;
+
+  @override
+  Future<CameraStatus> fetchStatus() async => _status;
+
+  @override
+  Future<void> setSubMode(Hero5SubMode subMode) async {
+    _status = _status.copyWith(subMode: subMode);
+  }
+
+  @override
+  Future<void> setSetting(int settingId, int optionId) async {
+    final s = _status.settings;
+    final updated = switch (settingId) {
+      Hero5SettingCatalog.settingVideoResolution => s.copyWith(resolutionId: optionId),
+      Hero5SettingCatalog.settingVideoFps => s.copyWith(fpsId: optionId),
+      Hero5SettingCatalog.settingVideoFov => s.copyWith(videoFovId: optionId),
+      _ => s,
+    };
+    _status = _status.copyWith(settings: updated);
+  }
+
+  @override
+  Future<void> startShutter() async {
+    _status = _status.copyWith(isRecording: true);
+  }
+
+  @override
+  Future<void> stopShutter() async {
+    _status = _status.copyWith(isRecording: false);
+  }
+
+  @override
+  Future<void> addHiLightTag() async {
+    _status = _status.copyWith(hilightsCount: _status.hilightsCount + 1);
+  }
+
+  @override
+  Future<void> setLocate(bool enabled) async {}
+
+  @override
+  Future<void> sleep() async {}
+
+  @override
+  Future<List<MediaGroup>> fetchMediaList() async => const [];
+
+  @override
+  Future<void> deleteFile(MediaFile file) async {}
+
+  @override
+  Future<List<DiagnosticProbeResult>> runDiagnostics() async => const [];
+
+  @override
+  void dispose() {}
 }
 
 void main() {
@@ -116,21 +184,21 @@ void main() {
     test('parses gpControl/status JSON accurately', () {
       final status = CameraStatus.fromGpControlJson({
         'status': {
-          '8': 1, // recording
-          '13': 65, // 00:01:05
-          '33': 0, // SD ok
-          '34': 1200, // remaining photos
-          '35': 3660, // 1h 1m remaining video
-          '43': 0, // Video mode
-          '44': 1, // Time Lapse Video
-          '54': 20971520, // 20 GB in KB
-          '70': 84, // 84% battery
+          '8': 1,
+          '13': 65,
+          '33': 0,
+          '34': 1200,
+          '35': 3660,
+          '43': 0,
+          '44': 1,
+          '54': 20971520,
+          '70': 84,
         },
         'settings': {
-          '2': 9, // 1080p
-          '3': 5, // 60 fps
-          '4': 3, // SuperView
-          '5': 3, // 5s TL video interval
+          '2': 9,
+          '3': 5,
+          '4': 3,
+          '5': 3,
         },
       });
 
@@ -179,11 +247,12 @@ void main() {
   });
 
   group('Hero5 Remote UI (Refined Variant B + Delayed Start)', () {
-    testWidgets('connects to Demo Camera, opens selection boxes, and runs Delayed Start countdown',
+    testWidgets('Connect screen has no Demo option; connected cockpit supports selection boxes, delay, and preview toggle',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(412, 915));
       final bridge = _FakePlatformBridge();
       final controller = Hero5Controller(bridge: bridge);
+      final fakeClient = _FakeCameraClient();
       addTearDown(() {
         controller.dispose();
         bridge.dispose();
@@ -193,9 +262,12 @@ void main() {
       await tester.pumpWidget(Hero5RemoteApp(controller: controller));
       await tester.pumpAndSettle();
 
-      // Connect screen shows Try Demo Camera
-      expect(find.text('Try Demo Camera (Simulated HERO5)'), findsOneWidget);
-      await tester.tap(find.text('Try Demo Camera (Simulated HERO5)'));
+      // Connect screen should NOT show any Demo Camera button
+      expect(find.textContaining('Demo'), findsNothing);
+      expect(find.text('Scan & Pair HERO5 Black (BLE)'), findsOneWidget);
+
+      // Attach fake camera client for UI testing
+      await controller.attachClientForTesting(fakeClient);
       await tester.pumpAndSettle();
 
       // Variant B topbar has CAMERA and MEDIA tabs
@@ -210,7 +282,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('1080p'), findsOneWidget);
 
-      // Tap Delay tile -> opens Delayed Start selection box -> enable Camera Warning Beeps & pick 3s
+      // Tap Delay tile -> enable Camera Warning Beeps & pick 3s
       await tester.tap(find.byKey(const Key('tile_delay')));
       await tester.pumpAndSettle();
       expect(find.text('Delayed Start'), findsOneWidget);
@@ -219,7 +291,6 @@ void main() {
       await tester.tap(find.text('3s'));
       await tester.pumpAndSettle();
 
-      // Shutter button reflects armed delay
       expect(find.text('START IN 3s'), findsOneWidget);
 
       // Tap shutter -> foreground countdown service starts with cameraWarningBeep=true
@@ -231,7 +302,7 @@ void main() {
 
       // Switch to MEDIA tab while counting down -> persistent Cancel banner visible
       await tester.tap(find.byKey(const Key('tab_media')));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(find.textContaining('Starting Video in'), findsOneWidget);
 
       // Cancel countdown from Media banner
@@ -240,17 +311,9 @@ void main() {
       expect(bridge.countdownCancelled, isTrue);
       expect(find.textContaining('Starting Video in'), findsNothing);
 
-      // Arm 3s again, let countdown fire -> recording starts & Delay auto-resets to Off!
+      // Return to CAMERA and toggle Live Preview OFF and back ON
       await tester.tap(find.byKey(const Key('tab_camera')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('primary_shutter_button')));
-      await tester.pump();
-      bridge.fireCountdown();
-      await tester.pumpAndSettle();
-      expect(controller.status.isRecording, isTrue);
-      expect(controller.armedDelaySeconds, 0);
-
-      // Toggle Live Preview OFF and back ON
       expect(find.text('LIVE'), findsOneWidget);
       await tester.tap(find.byKey(const Key('toggle_preview_button')));
       await tester.pumpAndSettle();
@@ -259,26 +322,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('LIVE'), findsOneWidget);
 
-      // Cleanly disconnect so polling & toast timers stop before test invariants check
+      // Arm 3s again & simulate foreground service firing shutter -> Delay auto-resets to Off
+      await tester.tap(find.byKey(const Key('primary_shutter_button')));
+      await tester.pump();
+      await fakeClient.startShutter();
+      bridge.fireCountdown();
+      await tester.pumpAndSettle();
+      expect(controller.status.isRecording, isTrue);
+      expect(controller.armedDelaySeconds, 0);
+
+      // Clean disconnect
       await controller.disconnect();
       await tester.pump(const Duration(seconds: 3));
-      expect(find.text('Try Demo Camera (Simulated HERO5)'), findsOneWidget);
+      expect(find.text('Scan & Pair HERO5 Black (BLE)'), findsOneWidget);
     });
 
     test('falls back cleanly to in-app countdown if Android Foreground Service throws FGS_ERROR',
         () async {
       final bridge = _FakePlatformBridge()..failForegroundService = true;
       final controller = Hero5Controller(bridge: bridge);
+      final fakeClient = _FakeCameraClient();
       addTearDown(() {
         controller.dispose();
         bridge.dispose();
       });
 
       await controller.initialize();
-      await controller.connectDemoCamera();
+      await controller.attachClientForTesting(fakeClient);
       controller.setArmedDelaySeconds(2);
 
-      // Should NOT throw; falls back to in-app countdown
       await controller.triggerPrimaryShutter();
       expect(controller.isCountingDown, isTrue);
       expect(controller.countdownRemainingSeconds, 2);

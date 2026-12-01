@@ -123,7 +123,6 @@ class MainActivity : FlutterActivity() {
                 val url = call.argument<String>("url") ?: ""
                 val filename = call.argument<String>("filename") ?: "GOPRO.MP4"
                 val isVideo = call.argument<Boolean>("isVideo") ?: false
-                val isDemo = call.argument<Boolean>("isDemo") ?: false
 
                 val intent = Intent(applicationContext, Hero5ForegroundService::class.java).apply {
                     action = Hero5ForegroundService.ACTION_ENQUEUE_DOWNLOAD
@@ -131,7 +130,6 @@ class MainActivity : FlutterActivity() {
                     putExtra(Hero5ForegroundService.EXTRA_URL, url)
                     putExtra(Hero5ForegroundService.EXTRA_FILENAME, filename)
                     putExtra(Hero5ForegroundService.EXTRA_IS_VIDEO, isVideo)
-                    putExtra(Hero5ForegroundService.EXTRA_IS_DEMO, isDemo)
                 }
                 try {
                     applicationContext.startForegroundService(intent)
@@ -156,7 +154,6 @@ class MainActivity : FlutterActivity() {
                 val delaySeconds = call.argument<Int>("delaySeconds") ?: 5
                 val muteCues = call.argument<Boolean>("muteCues") ?: false
                 val cameraWarningBeep = call.argument<Boolean>("cameraWarningBeep") ?: false
-                val isDemo = call.argument<Boolean>("isDemo") ?: false
                 val modeLabel = call.argument<String>("modeLabel") ?: "Capture"
 
                 val intent = Intent(applicationContext, Hero5ForegroundService::class.java).apply {
@@ -164,7 +161,6 @@ class MainActivity : FlutterActivity() {
                     putExtra(Hero5ForegroundService.EXTRA_DELAY_SECONDS, delaySeconds)
                     putExtra(Hero5ForegroundService.EXTRA_MUTE_CUES, muteCues)
                     putExtra(Hero5ForegroundService.EXTRA_CAMERA_WARNING_BEEP, cameraWarningBeep)
-                    putExtra(Hero5ForegroundService.EXTRA_IS_DEMO, isDemo)
                     putExtra(Hero5ForegroundService.EXTRA_MODE_LABEL, modeLabel)
                 }
                 try {

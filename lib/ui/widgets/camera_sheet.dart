@@ -49,9 +49,7 @@ Future<void> showCameraSheet(BuildContext context, Hero5Controller controller) {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            controller.isDemoMode
-                                ? 'Simulated HERO5 Black (Demo Mode)'
-                                : 'Connected via Wi-Fi 10.5.5.9',
+                            'Connected via Wi-Fi 10.5.5.9',
                             style: TextStyle(fontSize: 12, color: c.text2),
                           ),
                         ],

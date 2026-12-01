@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../models/media_item.dart';
 
-/// Displays either a real GoPro `gpMediaMetadata` HTTP thumbnail or a stylized
-/// preview artwork when running in Demo Camera mode.
+/// Displays GoPro `gpMediaMetadata` HTTP thumbnails with clean loading & fallback states.
 class MediaThumbnail extends StatelessWidget {
   const MediaThumbnail({
     super.key,
@@ -15,50 +14,6 @@ class MediaThumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (file.isDemo) {
-      final colors = file.demoPalette ?? const [Color(0xFF0F4C75), Color(0xFF3282B8)];
-      return Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: colors,
-          ),
-        ),
-        child: Stack(
-          children: [
-            Positioned(
-              right: -12,
-              bottom: -12,
-              child: Icon(
-                file.type == MediaType.video ? Icons.videocam_rounded : Icons.photo_camera_rounded,
-                size: 64,
-                color: Colors.white.withValues(alpha: 0.14),
-              ),
-            ),
-            if (file.demoLabel != null)
-              Align(
-                alignment: Alignment.bottomLeft,
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Text(
-                    file.demoLabel!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white.withValues(alpha: 0.85),
-                      shadows: const [Shadow(blurRadius: 4, color: Colors.black54)],
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      );
-    }
-
     return Image.network(
       file.thumbnailUrl,
       fit: fit,

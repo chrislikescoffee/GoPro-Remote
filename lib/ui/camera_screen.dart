@@ -53,7 +53,6 @@ class CameraScreen extends StatelessWidget {
             status: status,
             previewStream: controller.previewStream,
             previewEnabled: controller.previewEnabled,
-            isDemoMode: controller.isDemoMode,
             isCountingDown: countingDown,
             countdownRemainingSeconds: controller.countdownRemainingSeconds,
             armedDelaySeconds: controller.armedDelaySeconds,

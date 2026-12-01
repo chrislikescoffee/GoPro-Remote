@@ -153,10 +153,9 @@ Future<void> showMediaStackSheet({
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        file.demoLabel ??
-                                            (group.stackType == MediaStackType.chapters
-                                                ? 'Chapter ${index + 1}'
-                                                : 'Frame #${index + 1}'),
+                                        group.stackType == MediaStackType.chapters
+                                            ? 'Chapter ${index + 1}'
+                                            : 'Frame #${index + 1}',
                                         style: TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w800,

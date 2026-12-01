@@ -52,7 +52,6 @@ class Hero5ForegroundService : Service() {
         const val EXTRA_URL = "url"
         const val EXTRA_FILENAME = "filename"
         const val EXTRA_IS_VIDEO = "isVideo"
-        const val EXTRA_IS_DEMO = "isDemo"
 
         const val EXTRA_DELAY_SECONDS = "delaySeconds"
         const val EXTRA_MUTE_CUES = "muteCues"
@@ -64,8 +63,7 @@ class Hero5ForegroundService : Service() {
         val id: String,
         val url: String,
         val filename: String,
-        val isVideo: Boolean,
-        val isDemo: Boolean
+        val isVideo: Boolean
     )
 
     private val downloadQueue = ConcurrentLinkedQueue<DownloadJob>()
@@ -80,8 +78,6 @@ class Hero5ForegroundService : Service() {
     private var countdownFuture: ScheduledFuture<*>? = null
     @Volatile
     private var countdownRemaining = 0
-    @Volatile
-    private var countdownDemo = false
     @Volatile
     private var countdownMute = false
     @Volatile
@@ -112,8 +108,7 @@ class Hero5ForegroundService : Service() {
                     id = id,
                     url = intent.getStringExtra(EXTRA_URL) ?: "",
                     filename = intent.getStringExtra(EXTRA_FILENAME) ?: "GOPRO_MEDIA",
-                    isVideo = intent.getBooleanExtra(EXTRA_IS_VIDEO, false),
-                    isDemo = intent.getBooleanExtra(EXTRA_IS_DEMO, false)
+                    isVideo = intent.getBooleanExtra(EXTRA_IS_VIDEO, false)
                 )
                 // Always promote to foreground FIRST before doing any work or checks
                 promoteToForeground("Saving ${job.filename}…", includeCancelDownloads = true)
@@ -133,14 +128,13 @@ class Hero5ForegroundService : Service() {
                 val totalSeconds = intent.getIntExtra(EXTRA_DELAY_SECONDS, 5).coerceAtLeast(1)
                 val mute = intent.getBooleanExtra(EXTRA_MUTE_CUES, false)
                 val cameraBeep = intent.getBooleanExtra(EXTRA_CAMERA_WARNING_BEEP, false)
-                val demo = intent.getBooleanExtra(EXTRA_IS_DEMO, false)
                 val label = intent.getStringExtra(EXTRA_MODE_LABEL) ?: "Capture"
                 // Always promote to foreground FIRST before clearing/starting timers
                 promoteToForeground(
                     "Starting $label in ${formatCountdown(totalSeconds)}",
                     includeCancelCountdown = true
                 )
-                startCountdown(totalSeconds, mute, cameraBeep, demo, label)
+                startCountdown(totalSeconds, mute, cameraBeep, label)
             }
 
             ACTION_CANCEL_COUNTDOWN -> {
@@ -331,24 +325,6 @@ class Hero5ForegroundService : Service() {
     }
 
     private fun runDownloadJob(job: DownloadJob) {
-        if (job.isDemo) {
-            for (pct in listOf(15, 38, 64, 88, 100)) {
-                if (cancelDownloadsFlag.get()) return
-                updateNotification(
-                    "Saving ${job.filename} ($pct%) — Demo",
-                    progress = pct,
-                    includeCancelDownloads = true
-                )
-                NativeEventBus.emit(
-                    "download_progress",
-                    mapOf("id" to job.id, "progress" to pct)
-                )
-                Thread.sleep(320)
-            }
-            NativeEventBus.emit("download_complete", mapOf("id" to job.id))
-            return
-        }
-
         val mimeType = if (job.isVideo) "video/mp4" else "image/jpeg"
         val collection = if (job.isVideo) {
             MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -454,9 +430,7 @@ class Hero5ForegroundService : Service() {
         countdownRemaining = 0
         if (cameraLocateActive) {
             cameraLocateActive = false
-            if (!countdownDemo) {
-                dispatchHero5Locate(false)
-            }
+            dispatchHero5Locate(false)
         }
         releaseWakeLock()
     }
@@ -465,7 +439,6 @@ class Hero5ForegroundService : Service() {
         totalSeconds: Int,
         muteCues: Boolean,
         cameraWarningBeep: Boolean,
-        isDemo: Boolean,
         modeLabel: String
     ) {
         // Clear any prior timer WITHOUT calling stopIfIdle()/stopSelf()!
@@ -477,7 +450,6 @@ class Hero5ForegroundService : Service() {
         // Skip camera Locate warning if delay is under 3s (needs T-2s..T-1s window + 1s silent gap)
         countdownCameraBeep = cameraWarningBeep && totalSeconds >= 3
         cameraLocateActive = false
-        countdownDemo = isDemo
         countdownLabel = modeLabel
 
         NativeEventBus.emit("countdown_tick", mapOf("remainingSeconds" to totalSeconds))
@@ -503,7 +475,7 @@ class Hero5ForegroundService : Service() {
                     }
 
                     // Optional HERO5 camera Locate pulse: ON at T-2s, OFF at T-1s (clean 1s silent gap before shutter)
-                    if (countdownCameraBeep && !countdownDemo) {
+                    if (countdownCameraBeep) {
                         if (countdownRemaining == 2 && !cameraLocateActive) {
                             cameraLocateActive = true
                             dispatchHero5Locate(true)
@@ -514,7 +486,7 @@ class Hero5ForegroundService : Service() {
                     }
 
                     // Keep Hero 5 Black awake & verify Wi-Fi connectivity every 10s
-                    if (!countdownDemo && ticksElapsed % 10 == 0) {
+                    if (ticksElapsed % 10 == 0) {
                         if (!pingHero5Status()) {
                             abortCountdownWithError("Lost connection to HERO5 Black during countdown. Delayed capture aborted.")
                         }
@@ -527,16 +499,12 @@ class Hero5ForegroundService : Service() {
                         playCountdownCue(finalTrigger = true)
                     }
 
-                    if (countdownDemo) {
-                        NativeEventBus.emit("countdown_fired", mapOf("demo" to true))
+                    val ok = triggerHero5Shutter()
+                    if (ok) {
+                        NativeEventBus.emit("countdown_fired")
                     } else {
-                        val ok = triggerHero5Shutter()
-                        if (ok) {
-                            NativeEventBus.emit("countdown_fired", mapOf("demo" to false))
-                        } else {
-                            abortCountdownWithError("HERO5 Black disconnected before capture could start.")
-                            return@scheduleAtFixedRate
-                        }
+                        abortCountdownWithError("HERO5 Black disconnected before capture could start.")
+                        return@scheduleAtFixedRate
                     }
                     stopIfIdle()
                 }

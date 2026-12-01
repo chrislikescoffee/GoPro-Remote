@@ -10,7 +10,6 @@ class ViewfinderStage extends StatelessWidget {
     required this.status,
     required this.previewStream,
     required this.previewEnabled,
-    required this.isDemoMode,
     required this.isCountingDown,
     required this.countdownRemainingSeconds,
     required this.armedDelaySeconds,
@@ -21,7 +20,6 @@ class ViewfinderStage extends StatelessWidget {
   final CameraStatus status;
   final PreviewStreamService previewStream;
   final bool previewEnabled;
-  final bool isDemoMode;
   final bool isCountingDown;
   final int countdownRemainingSeconds;
   final int armedDelaySeconds;
@@ -35,7 +33,7 @@ class ViewfinderStage extends StatelessWidget {
     final pState = previewStream.currentState;
     final textureId = previewStream.textureId;
     final hasLiveVideo =
-        previewEnabled && pState == PreviewStreamState.streaming && (textureId != null || isDemoMode);
+        previewEnabled && pState == PreviewStreamState.streaming && textureId != null;
 
     return Container(
       width: double.infinity,
@@ -68,8 +66,6 @@ class ViewfinderStage extends StatelessWidget {
                 ),
               ),
             )
-          else if (previewEnabled && isDemoMode && pState == PreviewStreamState.streaming)
-            const _DemoLiveFeedBackdrop()
           else
             const DecoratedBox(
               decoration: BoxDecoration(
@@ -178,11 +174,7 @@ class ViewfinderStage extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        isDemoMode
-                            ? 'HERO5 · Demo'
-                            : hasLiveVideo
-                                ? 'LIVE · UDP 8554'
-                                : 'HERO5 · 10.5.5.9',
+                        hasLiveVideo ? 'LIVE · UDP 8554' : 'HERO5 · 10.5.5.9',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -439,48 +431,6 @@ class ViewfinderStage extends StatelessWidget {
         fontWeight: FontWeight.w900,
         letterSpacing: 1.5,
         color: recording ? c.red : const Color(0xFFF8FAFC),
-      ),
-    );
-  }
-}
-
-class _DemoLiveFeedBackdrop extends StatelessWidget {
-  const _DemoLiveFeedBackdrop();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF0C2A42),
-            Color(0xFF144A6E),
-            Color(0xFF0E2233),
-            Color(0xFF09121B),
-          ],
-          stops: [0.0, 0.38, 0.72, 1.0],
-        ),
-      ),
-      child: Center(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.4),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.white24),
-          ),
-          child: const Text(
-            'DEMO LIVE VIEWFINDER',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.1,
-              color: Color(0xFFE2E8F0),
-            ),
-          ),
-        ),
       ),
     );
   }

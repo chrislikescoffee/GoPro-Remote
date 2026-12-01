@@ -25,9 +25,6 @@ class Hero5HttpClient implements CameraClient {
   @override
   final String cameraName;
 
-  @override
-  bool get isDemo => false;
-
   Future<http.Response> _get(String url, {Duration timeout = _controlTimeout}) async {
     final res = await _http.get(Uri.parse(url)).timeout(timeout);
     if (res.statusCode < 200 || res.statusCode >= 300) {

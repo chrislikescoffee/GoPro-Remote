@@ -262,25 +262,6 @@ class ConnectScreen extends StatelessWidget {
 
               const Spacer(),
 
-              // Built-in Demo Camera button
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: busy ? null : () => controller.connectDemoCamera(),
-                  icon: Icon(Icons.science_rounded, size: 18, color: c.cyan),
-                  label: Text(
-                    'Try Demo Camera (Simulated HERO5)',
-                    style: TextStyle(color: c.cyan, fontWeight: FontWeight.w800),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: c.cyanDim,
-                    side: BorderSide(color: c.cyanBorder),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
               Text(
                 'Saved photos & videos are stored in your phone\'s Gallery (GoPro album).',
                 textAlign: TextAlign.center,

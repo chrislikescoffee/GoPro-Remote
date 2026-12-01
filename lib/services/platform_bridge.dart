@@ -24,7 +24,6 @@ abstract class PlatformBridge {
     required String url,
     required String filename,
     required bool isVideo,
-    required bool isDemo,
   });
   Future<void> cancelDownloads();
 
@@ -32,7 +31,6 @@ abstract class PlatformBridge {
     required int delaySeconds,
     required bool muteCues,
     required bool cameraWarningBeep,
-    required bool isDemo,
     required String modeLabel,
   });
   Future<void> cancelCountdown();
@@ -114,14 +112,12 @@ class AndroidPlatformBridge implements PlatformBridge {
     required String url,
     required String filename,
     required bool isVideo,
-    required bool isDemo,
   }) async {
     await _method.invokeMethod<void>('enqueueDownload', {
       'id': id,
       'url': url,
       'filename': filename,
       'isVideo': isVideo,
-      'isDemo': isDemo,
     });
   }
 
@@ -135,14 +131,12 @@ class AndroidPlatformBridge implements PlatformBridge {
     required int delaySeconds,
     required bool muteCues,
     required bool cameraWarningBeep,
-    required bool isDemo,
     required String modeLabel,
   }) async {
     await _method.invokeMethod<void>('startCountdown', {
       'delaySeconds': delaySeconds,
       'muteCues': muteCues,
       'cameraWarningBeep': cameraWarningBeep,
-      'isDemo': isDemo,
       'modeLabel': modeLabel,
     });
   }

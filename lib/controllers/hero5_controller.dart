@@ -7,7 +7,6 @@ import '../models/download_task.dart';
 import '../models/media_item.dart';
 import '../models/remembered_camera.dart';
 import '../services/camera_client.dart';
-import '../services/demo_camera_client.dart';
 import '../services/hero5_http_client.dart';
 import '../services/platform_bridge.dart';
 import '../services/preview_stream_service.dart';
@@ -89,7 +88,6 @@ class Hero5Controller extends ChangeNotifier {
   bool get muteCountdownCues => _muteCountdownCues;
   bool get cameraWarningBeep => _cameraWarningBeep;
   RememberedCamera? get rememberedCamera => _rememberedCamera;
-  bool get isDemoMode => _client?.isDemo ?? false;
 
   ConnectionPhase get connectionPhase => _connectionPhase;
   bool get isConnected => _connectionPhase == ConnectionPhase.connected;
@@ -198,16 +196,14 @@ class Hero5Controller extends ChangeNotifier {
       // Stop live preview first, give HERO5 a short beat to free Wi-Fi/HTTP, then load Media
       unawaited(_enterMediaTab());
     } else if (index == 0 && isConnected && _previewEnabled) {
-      unawaited(previewStream.startPreview(isDemo: isDemoMode));
+      unawaited(previewStream.startPreview());
     }
     notifyListeners();
   }
 
   Future<void> _enterMediaTab() async {
     await previewStream.stopPreview(sendCameraStop: true);
-    if (!isDemoMode) {
-      await Future<void>.delayed(const Duration(milliseconds: 350));
-    }
+    await Future<void>.delayed(const Duration(milliseconds: 350));
     if (_activeTabIndex == 1 && isConnected && (_mediaGroups.isEmpty || _mediaError != null)) {
       await refreshMedia();
     }
@@ -220,7 +216,7 @@ class Hero5Controller extends ChangeNotifier {
       return;
     }
     if (_previewEnabled) {
-      await previewStream.startPreview(isDemo: isDemoMode);
+      await previewStream.startPreview();
     } else {
       await previewStream.stopPreview(sendCameraStop: true);
     }
@@ -230,7 +226,7 @@ class Hero5Controller extends ChangeNotifier {
   Future<void> retryLivePreview() async {
     if (!isConnected || _activeTabIndex != 0) return;
     _previewEnabled = true;
-    await previewStream.startPreview(isDemo: isDemoMode);
+    await previewStream.startPreview();
     notifyListeners();
   }
 
@@ -392,7 +388,7 @@ class Hero5Controller extends ChangeNotifier {
       _startPolling();
       notifyListeners();
       if (_previewEnabled) {
-        unawaited(previewStream.startPreview(isDemo: false));
+        unawaited(previewStream.startPreview());
       }
     } catch (_) {
       client.dispose();
@@ -400,28 +396,21 @@ class Hero5Controller extends ChangeNotifier {
     }
   }
 
-  Future<void> connectDemoCamera() async {
-    await stopBleScan();
-    _lastErrorMessage = null;
+  @visibleForTesting
+  Future<void> attachClientForTesting(CameraClient client) async {
     _client?.dispose();
-    final demo = DemoCameraClient();
-    _client = demo;
-    _status = await demo.fetchStatus();
+    _client = client;
+    _status = await client.fetchStatus();
     _connectionPhase = ConnectionPhase.connected;
     _connectionStepMessage = '';
     _activeTabIndex = 0;
-
-    // Pre-mark two demo items as saved so the Saved badge is visible immediately
-    _savedMediaIds.add('100GOPRO/GOPR0142.MP4');
-    _savedMediaIds.add('100GOPRO/GOPR0135.JPG');
-
-    _mediaGroups = await demo.fetchMediaList();
-    _wasRecordingLastPoll = false;
+    _mediaGroups = await client.fetchMediaList();
+    _wasRecordingLastPoll = _status.isRecording;
+    _mediaError = null;
     _startPolling();
     if (_previewEnabled) {
-      unawaited(previewStream.startPreview(isDemo: true));
+      unawaited(previewStream.startPreview());
     }
-    _emitNotice('Connected to Simulated HERO5 Black');
     notifyListeners();
   }
 
@@ -429,7 +418,7 @@ class Hero5Controller extends ChangeNotifier {
     if (_isCountingDown) {
       await cancelCountdown();
     }
-    await previewStream.stopPreview(sendCameraStop: !isDemoMode && !putCameraToSleep);
+    await previewStream.stopPreview(sendCameraStop: !putCameraToSleep);
     if (putCameraToSleep && _client != null) {
       try {
         if (_status.isRecording) {
@@ -444,13 +433,10 @@ class Hero5Controller extends ChangeNotifier {
     _locateOffTimer?.cancel();
     _locateActive = false;
 
-    final wasDemo = isDemoMode;
     _client?.dispose();
     _client = null;
 
-    if (!wasDemo) {
-      await _bridge.unbindWifi().catchError((_) {});
-    }
+    await _bridge.unbindWifi().catchError((_) {});
 
     _connectionPhase = ConnectionPhase.disconnected;
     _connectionStepMessage = '';
@@ -489,7 +475,7 @@ class Hero5Controller extends ChangeNotifier {
             _activeTabIndex == 0 &&
             _previewEnabled &&
             previewStream.currentState == PreviewStreamState.pausedByHighResRecording) {
-          unawaited(previewStream.startPreview(isDemo: isDemoMode));
+          unawaited(previewStream.startPreview());
         }
       } catch (_) {
         _consecutivePollFailures += 1;
@@ -530,9 +516,9 @@ class Hero5Controller extends ChangeNotifier {
       await client.setSubMode(subMode);
       _status = _status.copyWith(subMode: subMode);
       notifyListeners();
-      if (_activeTabIndex == 0 && _previewEnabled && !isDemoMode) {
+      if (_activeTabIndex == 0 && _previewEnabled) {
         // Restart Hero 5 preview after mode switch so stream format stays in sync
-        unawaited(previewStream.startPreview(isDemo: false));
+        unawaited(previewStream.startPreview());
       }
     } catch (e) {
       _emitNotice('Failed to change mode: ${_cleanError(e)}');
@@ -592,7 +578,6 @@ class Hero5Controller extends ChangeNotifier {
           delaySeconds: totalSeconds,
           muteCues: _muteCountdownCues,
           cameraWarningBeep: _cameraWarningBeep,
-          isDemo: client.isDemo,
           modeLabel: _status.subMode.label,
         );
       } on MissingPluginException {
@@ -632,7 +617,7 @@ class Hero5Controller extends ChangeNotifier {
 
   void _startFallbackCountdown(int totalSeconds) {
     _fallbackCountdownTimer?.cancel();
-    final useCameraBeep = _cameraWarningBeep && totalSeconds >= 3 && !isDemoMode;
+    final useCameraBeep = _cameraWarningBeep && totalSeconds >= 3;
     _fallbackLocateActive = false;
 
     _fallbackCountdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) async {
@@ -798,7 +783,6 @@ class Hero5Controller extends ChangeNotifier {
           url: task.url,
           filename: task.filename,
           isVideo: task.isVideo,
-          isDemo: client.isDemo,
         );
       } on MissingPluginException {
         // Pure-Dart fallback simulation in tests
@@ -893,7 +877,7 @@ class Hero5Controller extends ChangeNotifier {
         break;
 
       case 'wifi_lost':
-        if (isConnected && !isDemoMode) {
+        if (isConnected) {
           await _handleUnexpectedDisconnect();
         }
         break;
@@ -947,19 +931,15 @@ class Hero5Controller extends ChangeNotifier {
         // Auto-reset Delay back to Off after capture triggers!
         _armedDelaySeconds = 0;
         notifyListeners();
-        if (isDemoMode) {
-          await _fireImmediateShutter();
-        } else {
-          // Real Hero 5 shutter was already fired by Hero5ForegroundService!
-          if (_client != null) {
-            try {
-              _status = await _client!.fetchStatus();
-              notifyListeners();
-              if (!_status.subMode.isContinuous) {
-                unawaited(refreshMedia());
-              }
-            } catch (_) {}
-          }
+        // Real Hero 5 shutter was already fired by Hero5ForegroundService
+        if (_client != null) {
+          try {
+            _status = await _client!.fetchStatus();
+            notifyListeners();
+            if (!_status.subMode.isContinuous) {
+              unawaited(refreshMedia());
+            }
+          } catch (_) {}
         }
         break;
 
