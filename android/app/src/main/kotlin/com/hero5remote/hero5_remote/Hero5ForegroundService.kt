@@ -56,6 +56,7 @@ class Hero5ForegroundService : Service() {
 
         const val EXTRA_DELAY_SECONDS = "delaySeconds"
         const val EXTRA_MUTE_CUES = "muteCues"
+        const val EXTRA_CAMERA_WARNING_BEEP = "cameraWarningBeep"
         const val EXTRA_MODE_LABEL = "modeLabel"
     }
 
@@ -69,6 +70,7 @@ class Hero5ForegroundService : Service() {
 
     private val downloadQueue = ConcurrentLinkedQueue<DownloadJob>()
     private val downloadExecutor = Executors.newSingleThreadExecutor()
+    private val locateExecutor = Executors.newSingleThreadExecutor()
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
 
     private val isDownloading = AtomicBoolean(false)
@@ -82,6 +84,10 @@ class Hero5ForegroundService : Service() {
     private var countdownDemo = false
     @Volatile
     private var countdownMute = false
+    @Volatile
+    private var countdownCameraBeep = false
+    @Volatile
+    private var cameraLocateActive = false
     @Volatile
     private var countdownLabel = "Capture"
 
@@ -126,6 +132,7 @@ class Hero5ForegroundService : Service() {
             ACTION_START_COUNTDOWN -> {
                 val totalSeconds = intent.getIntExtra(EXTRA_DELAY_SECONDS, 5).coerceAtLeast(1)
                 val mute = intent.getBooleanExtra(EXTRA_MUTE_CUES, false)
+                val cameraBeep = intent.getBooleanExtra(EXTRA_CAMERA_WARNING_BEEP, false)
                 val demo = intent.getBooleanExtra(EXTRA_IS_DEMO, false)
                 val label = intent.getStringExtra(EXTRA_MODE_LABEL) ?: "Capture"
                 // Always promote to foreground FIRST before clearing/starting timers
@@ -133,7 +140,7 @@ class Hero5ForegroundService : Service() {
                     "Starting $label in ${formatCountdown(totalSeconds)}",
                     includeCancelCountdown = true
                 )
-                startCountdown(totalSeconds, mute, demo, label)
+                startCountdown(totalSeconds, mute, cameraBeep, demo, label)
             }
 
             ACTION_CANCEL_COUNTDOWN -> {
@@ -445,16 +452,31 @@ class Hero5ForegroundService : Service() {
         countdownFuture?.cancel(false)
         countdownFuture = null
         countdownRemaining = 0
+        if (cameraLocateActive) {
+            cameraLocateActive = false
+            if (!countdownDemo) {
+                dispatchHero5Locate(false)
+            }
+        }
         releaseWakeLock()
     }
 
-    private fun startCountdown(totalSeconds: Int, muteCues: Boolean, isDemo: Boolean, modeLabel: String) {
+    private fun startCountdown(
+        totalSeconds: Int,
+        muteCues: Boolean,
+        cameraWarningBeep: Boolean,
+        isDemo: Boolean,
+        modeLabel: String
+    ) {
         // Clear any prior timer WITHOUT calling stopIfIdle()/stopSelf()!
         clearCountdownTimerOnly()
         acquireWakeLock(totalSeconds)
 
         countdownRemaining = totalSeconds
         countdownMute = muteCues
+        // Skip camera Locate warning if delay is under 3s (needs T-2s..T-1s window + 1s silent gap)
+        countdownCameraBeep = cameraWarningBeep && totalSeconds >= 3
+        cameraLocateActive = false
         countdownDemo = isDemo
         countdownLabel = modeLabel
 
@@ -478,6 +500,17 @@ class Hero5ForegroundService : Service() {
 
                     if (!countdownMute && countdownRemaining <= 3) {
                         playCountdownCue(finalTrigger = false)
+                    }
+
+                    // Optional HERO5 camera Locate pulse: ON at T-2s, OFF at T-1s (clean 1s silent gap before shutter)
+                    if (countdownCameraBeep && !countdownDemo) {
+                        if (countdownRemaining == 2 && !cameraLocateActive) {
+                            cameraLocateActive = true
+                            dispatchHero5Locate(true)
+                        } else if (countdownRemaining == 1 && cameraLocateActive) {
+                            cameraLocateActive = false
+                            dispatchHero5Locate(false)
+                        }
                     }
 
                     // Keep Hero 5 Black awake & verify Wi-Fi connectivity every 10s
@@ -511,6 +544,24 @@ class Hero5ForegroundService : Service() {
                 abortCountdownWithError("Countdown error: ${e.message}")
             }
         }, 1, 1, TimeUnit.SECONDS)
+    }
+
+    private fun dispatchHero5Locate(enabled: Boolean) {
+        locateExecutor.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = "http://10.5.5.9/gp/gpControl/command/system/locate?p=${if (enabled) 1 else 0}"
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 2000
+                    readTimeout = 2000
+                    requestMethod = "GET"
+                }
+                conn.responseCode
+            } catch (_: Exception) {
+            } finally {
+                conn?.disconnect()
+            }
+        }
     }
 
     private fun cancelCountdown(emitEvent: Boolean) {
@@ -630,6 +681,7 @@ class Hero5ForegroundService : Service() {
     override fun onDestroy() {
         clearCountdownTimerOnly()
         downloadExecutor.shutdownNow()
+        locateExecutor.shutdownNow()
         scheduler.shutdownNow()
         super.onDestroy()
     }

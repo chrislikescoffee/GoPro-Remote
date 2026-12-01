@@ -151,26 +151,31 @@ class DelayPickerResult {
   const DelayPickerResult({
     required this.delaySeconds,
     required this.muteCues,
+    required this.cameraWarningBeep,
   });
 
   final int delaySeconds;
   final bool muteCues;
+  final bool cameraWarningBeep;
 }
 
 /// Focused selection box for Delayed Start:
 /// - Quick presets (Off, 3s, 5s, 10s, 30s)
 /// - Custom minutes & seconds stepper
-/// - 3-2-1 Beep & Vibration cue toggle
+/// - 3-2-1 Phone Beep & Vibration toggle
+/// - Optional HERO5 Camera Warning Beeps toggle (Locate pulse T-2s -> T-1s)
 Future<DelayPickerResult?> showDelaySelectionDialog({
   required BuildContext context,
   required int currentDelaySeconds,
   required bool muteCues,
+  required bool cameraWarningBeep,
 }) {
   return showDialog<DelayPickerResult>(
     context: context,
     builder: (ctx) => _DelayPickerDialog(
       initialDelaySeconds: currentDelaySeconds,
       initialMuteCues: muteCues,
+      initialCameraWarningBeep: cameraWarningBeep,
     ),
   );
 }
@@ -179,10 +184,12 @@ class _DelayPickerDialog extends StatefulWidget {
   const _DelayPickerDialog({
     required this.initialDelaySeconds,
     required this.initialMuteCues,
+    required this.initialCameraWarningBeep,
   });
 
   final int initialDelaySeconds;
   final bool initialMuteCues;
+  final bool initialCameraWarningBeep;
 
   @override
   State<_DelayPickerDialog> createState() => _DelayPickerDialogState();
@@ -192,11 +199,13 @@ class _DelayPickerDialogState extends State<_DelayPickerDialog> {
   late int _customMinutes;
   late int _customSeconds;
   late bool _muteCues;
+  late bool _cameraWarningBeep;
 
   @override
   void initState() {
     super.initState();
     _muteCues = widget.initialMuteCues;
+    _cameraWarningBeep = widget.initialCameraWarningBeep;
     if (widget.initialDelaySeconds > 30) {
       _customMinutes = widget.initialDelaySeconds ~/ 60;
       _customSeconds = widget.initialDelaySeconds % 60;
@@ -210,7 +219,11 @@ class _DelayPickerDialogState extends State<_DelayPickerDialog> {
 
   void _applyAndClose(int seconds) {
     Navigator.of(context).pop(
-      DelayPickerResult(delaySeconds: seconds, muteCues: _muteCues),
+      DelayPickerResult(
+        delaySeconds: seconds,
+        muteCues: _muteCues,
+        cameraWarningBeep: _cameraWarningBeep,
+      ),
     );
   }
 
@@ -258,6 +271,7 @@ class _DelayPickerDialogState extends State<_DelayPickerDialog> {
                     DelayPickerResult(
                       delaySeconds: widget.initialDelaySeconds,
                       muteCues: _muteCues,
+                      cameraWarningBeep: _cameraWarningBeep,
                     ),
                   ),
                   icon: Icon(Icons.close, color: c.text2, size: 20),
@@ -405,7 +419,28 @@ class _DelayPickerDialogState extends State<_DelayPickerDialog> {
                 ),
               ),
               subtitle: Text(
-                'Subtle audio & haptic cues on the final 3 seconds',
+                'Subtle phone audio & haptic cues on the final 3 seconds',
+                style: TextStyle(fontSize: 11, color: c.text2),
+              ),
+            ),
+
+            // Optional HERO5 camera warning beep toggle
+            SwitchListTile.adaptive(
+              key: const Key('camera_warning_beep_switch'),
+              contentPadding: EdgeInsets.zero,
+              value: _cameraWarningBeep,
+              onChanged: (enabled) => setState(() => _cameraWarningBeep = enabled),
+              activeTrackColor: c.cyan,
+              title: Text(
+                'Camera Warning Beeps',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: c.text,
+                ),
+              ),
+              subtitle: Text(
+                'Pulses HERO5 Locate beeps at T-2s → T-1s (1s silent gap before recording; ≥3s delays)',
                 style: TextStyle(fontSize: 11, color: c.text2),
               ),
             ),

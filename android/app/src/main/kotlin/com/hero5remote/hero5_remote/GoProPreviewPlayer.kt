@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -23,9 +24,9 @@ import java.util.concurrent.Executors
 
 /**
  * Low-latency GoPro Hero 5 Black Live Viewfinder Player:
- * - Triggers `gp/gpControl/execute?p1=gpStream&a1=proto_v2&c1=restart`
- * - Ingests UDP MPEG-TS stream on port 8554 via [GoProUdpDataSource] + Media3 [ExoPlayer]
- * - Renders directly into a Flutter [TextureRegistry.SurfaceTextureEntry] (zero FFmpeg/VLC bloat!)
+ * - Allocates Flutter SurfaceTexture & binds UDP :8554 FIRST (with immediate `_GPHD_` keep-alive)
+ * - Then triggers `gp/gpControl/execute?p1=gpStream&a1=proto_v2&c1=restart` so zero initial keyframes are lost
+ * - Uses explicit `MimeTypes.VIDEO_MP2T` so Media3 jumps directly to TsExtractor without slow multi-format sniffing
  */
 @UnstableApi
 class GoProPreviewPlayer(
@@ -52,107 +53,121 @@ class GoProPreviewPlayer(
         onError: (String) -> Unit
     ) {
         stopInternal(sendCameraStop = false)
+        PreviewDiagnostics.reset()
         val currentGen = ++generation
 
         NativeEventBus.emit("preview_state", mapOf("state" to "starting"))
 
-        // 1. Allocate Flutter SurfaceTexture on main thread immediately
-        val entry = textureRegistry.createSurfaceTexture()
-        val surf = Surface(entry.surfaceTexture())
-        surfaceEntry = entry
-        surface = surf
-        val textureId = entry.id()
+        try {
+            // 1. Allocate Flutter SurfaceTexture and prepare ExoPlayer FIRST so UDP :8554 binds immediately
+            val entry = textureRegistry.createSurfaceTexture()
+            val surf = Surface(entry.surfaceTexture())
+            surfaceEntry = entry
+            surface = surf
+            val textureId = entry.id()
 
-        // 2. Tell HERO5 Black to start/restart its UDP preview stream on background thread,
-        //    then attach low-latency Media3 ExoPlayer on main thread
-        httpExecutor.execute {
-            val startedOnCamera = sendStreamCommand(STREAM_RESTART_URL)
-            mainHandler.post {
-                if (currentGen != generation) return@post
-                if (!startedOnCamera) {
-                    stopInternal(sendCameraStop = false)
-                    val msg = "HERO5 Black did not accept live stream start command."
-                    NativeEventBus.emit("preview_state", mapOf("state" to "error", "message" to msg))
-                    onError(msg)
-                    return@post
+            val loadControl = DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    /* minBufferMs = */ 250,
+                    /* maxBufferMs = */ 800,
+                    /* bufferForPlaybackMs = */ 150,
+                    /* bufferForPlaybackAfterRebufferMs = */ 250
+                )
+                .build()
+
+            val dataSourceFactory = DataSource.Factory { GoProUdpDataSource() }
+            val extractorsFactory = DefaultExtractorsFactory()
+                .setTsExtractorFlags(
+                    DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                        DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                )
+
+            // Explicit VIDEO_MP2T MIME type skips slow format sniffing on live UDP streams
+            val mediaItem = MediaItem.Builder()
+                .setUri(Uri.parse("udp://@:8554"))
+                .setMimeType(MimeTypes.VIDEO_MP2T)
+                .build()
+
+            val mediaSource = ProgressiveMediaSource.Factory(
+                dataSourceFactory,
+                extractorsFactory
+            ).createMediaSource(mediaItem)
+
+            val player = ExoPlayer.Builder(context)
+                .setLoadControl(loadControl)
+                .build()
+
+            player.volume = 0f
+            player.setVideoSurface(surf)
+            player.addListener(object : Player.Listener {
+                override fun onRenderedFirstFrame() {
+                    if (currentGen != generation) return
+                    NativeEventBus.emit("preview_state", mapOf("state" to "streaming"))
                 }
 
-                try {
-                    val loadControl = DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(
-                            /* minBufferMs = */ 250,
-                            /* maxBufferMs = */ 650,
-                            /* bufferForPlaybackMs = */ 150,
-                            /* bufferForPlaybackAfterRebufferMs = */ 250
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (currentGen != generation) return
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        entry.surfaceTexture().setDefaultBufferSize(
+                            videoSize.width,
+                            videoSize.height
                         )
-                        .build()
-
-                    val dataSourceFactory = DataSource.Factory { GoProUdpDataSource() }
-                    val extractorsFactory = DefaultExtractorsFactory()
-                        .setTsExtractorFlags(
-                            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                                DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
-                        )
-
-                    val mediaSource = ProgressiveMediaSource.Factory(
-                        dataSourceFactory,
-                        extractorsFactory
-                    ).createMediaSource(MediaItem.fromUri(Uri.parse("udp://@:8554")))
-
-                    val player = ExoPlayer.Builder(context)
-                        .setLoadControl(loadControl)
-                        .build()
-
-                    player.volume = 0f // Viewfinder preview is muted by default
-                    player.setVideoSurface(surf)
-                    player.addListener(object : Player.Listener {
-                        override fun onRenderedFirstFrame() {
-                            if (currentGen != generation) return
-                            NativeEventBus.emit("preview_state", mapOf("state" to "streaming"))
-                        }
-
-                        override fun onVideoSizeChanged(videoSize: VideoSize) {
-                            if (currentGen != generation) return
-                            if (videoSize.width > 0 && videoSize.height > 0) {
-                                entry.surfaceTexture().setDefaultBufferSize(
-                                    videoSize.width,
-                                    videoSize.height
-                                )
-                                NativeEventBus.emit(
-                                    "preview_video_size",
-                                    mapOf(
-                                        "width" to videoSize.width,
-                                        "height" to videoSize.height
-                                    )
-                                )
-                            }
-                        }
-
-                        override fun onPlayerError(error: PlaybackException) {
-                            if (currentGen != generation) return
-                            NativeEventBus.emit(
-                                "preview_state",
-                                mapOf(
-                                    "state" to "error",
-                                    "message" to (error.message ?: "Live preview stream interrupted")
-                                )
+                        NativeEventBus.emit(
+                            "preview_video_size",
+                            mapOf(
+                                "width" to videoSize.width,
+                                "height" to videoSize.height
                             )
-                        }
-                    })
+                        )
+                    }
+                }
 
-                    player.setMediaSource(mediaSource)
-                    player.prepare()
-                    player.playWhenReady = true
-                    exoPlayer = player
+                override fun onPlayerError(error: PlaybackException) {
+                    if (currentGen != generation) return
+                    val msg = error.message ?: "Live preview stream interrupted"
+                    PreviewDiagnostics.lastError = "ExoPlayer: $msg (${error.errorCodeName})"
+                    NativeEventBus.emit(
+                        "preview_state",
+                        mapOf(
+                            "state" to "error",
+                            "message" to msg
+                        )
+                    )
+                }
+            })
 
-                    onStarted(textureId)
-                } catch (e: Exception) {
-                    stopInternal(sendCameraStop = false)
-                    val msg = "Failed to initialize live preview player: ${e.message}"
-                    NativeEventBus.emit("preview_state", mapOf("state" to "error", "message" to msg))
-                    onError(msg)
+            player.setMediaSource(mediaSource)
+            player.prepare()
+            player.playWhenReady = true
+            exoPlayer = player
+
+            onStarted(textureId)
+
+            // 2. Wait briefly for UDP socket to bind, then tell HERO5 Black to start streaming!
+            httpExecutor.execute {
+                try {
+                    Thread.sleep(180)
+                } catch (_: InterruptedException) {
+                    return@execute
+                }
+                if (currentGen != generation) return@execute
+                val code = sendStreamCommand(STREAM_RESTART_URL)
+                PreviewDiagnostics.streamRestartHttpCode = code
+                if (code !in 200..299 && currentGen == generation) {
+                    val msg = "HERO5 stream restart failed (HTTP $code)"
+                    PreviewDiagnostics.lastError = msg
+                    mainHandler.post {
+                        if (currentGen != generation) return@post
+                        NativeEventBus.emit("preview_state", mapOf("state" to "error", "message" to msg))
+                    }
                 }
             }
+        } catch (e: Exception) {
+            stopInternal(sendCameraStop = false)
+            val msg = "Failed to initialize live preview player: ${e.message}"
+            PreviewDiagnostics.lastError = msg
+            NativeEventBus.emit("preview_state", mapOf("state" to "error", "message" to msg))
+            onError(msg)
         }
     }
 
@@ -188,7 +203,7 @@ class GoProPreviewPlayer(
         }
     }
 
-    private fun sendStreamCommand(urlStr: String): Boolean {
+    private fun sendStreamCommand(urlStr: String): Int {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
@@ -196,9 +211,10 @@ class GoProPreviewPlayer(
                 readTimeout = 5000
                 requestMethod = "GET"
             }
-            conn.responseCode in 200..299
-        } catch (_: Exception) {
-            false
+            conn.responseCode
+        } catch (e: Exception) {
+            PreviewDiagnostics.lastError = "HTTP stream cmd error: ${e.message}"
+            -1
         } finally {
             conn?.disconnect()
         }

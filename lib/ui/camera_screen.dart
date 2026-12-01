@@ -370,9 +370,11 @@ class CameraScreen extends StatelessWidget {
       context: context,
       currentDelaySeconds: controller.armedDelaySeconds,
       muteCues: controller.muteCountdownCues,
+      cameraWarningBeep: controller.cameraWarningBeep,
     );
     if (res != null) {
       await controller.setMuteCountdownCues(res.muteCues);
+      await controller.setCameraWarningBeep(res.cameraWarningBeep);
       controller.setArmedDelaySeconds(res.delaySeconds);
     }
   }

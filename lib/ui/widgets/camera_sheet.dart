@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../controllers/hero5_controller.dart';
 import '../../theme/app_theme.dart';
+import 'diagnostics_sheet.dart';
 
 Future<void> showCameraSheet(BuildContext context, Hero5Controller controller) {
   return showModalBottomSheet<void>(
@@ -103,6 +104,15 @@ Future<void> showCameraSheet(BuildContext context, Hero5Controller controller) {
                       ThemeMode.system => ThemeMode.dark,
                     };
                     controller.setThemeMode(next);
+                  },
+                ),
+                const SizedBox(height: 8),
+                _SheetAction(
+                  icon: Icons.bug_report_outlined,
+                  label: 'Camera Diagnostics (HTTP & UDP)',
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    showDiagnosticsSheet(context, controller);
                   },
                 ),
                 const SizedBox(height: 8),

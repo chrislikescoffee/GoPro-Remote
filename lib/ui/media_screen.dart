@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../controllers/hero5_controller.dart';
 import '../models/media_item.dart';
 import '../theme/app_theme.dart';
+import 'widgets/diagnostics_sheet.dart';
 import 'widgets/media_stack_sheet.dart';
 import 'widgets/media_thumbnail.dart';
 import 'widgets/media_viewer_screen.dart';
@@ -72,12 +73,73 @@ class MediaScreen extends StatelessWidget {
               ),
             ),
 
-            // Gallery Grid
+            // Gallery Grid / Error State / Empty State
             Expanded(
               child: controller.isLoadingMedia && filtered.isEmpty
                   ? Center(child: CircularProgressIndicator(color: c.cyan))
-                  : filtered.isEmpty
+                  : controller.mediaError != null && filtered.isEmpty
                       ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: c.surface,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: c.red.withValues(alpha: 0.45)),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.error_outline_rounded, size: 36, color: c.red),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    'Could not load media from HERO5 Black',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: c.text,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    controller.mediaError!,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 11,
+                                      color: c.text2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      FilledButton.icon(
+                                        onPressed: () => controller.refreshMedia(),
+                                        icon: const Icon(Icons.refresh_rounded, size: 16),
+                                        label: const Text('Retry'),
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor: c.cyan,
+                                          foregroundColor: const Color(0xFF04131C),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      OutlinedButton.icon(
+                                        onPressed: () => showDiagnosticsSheet(context, controller),
+                                        icon: const Icon(Icons.bug_report_outlined, size: 16),
+                                        label: const Text('Diagnostics'),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      : filtered.isEmpty
+                          ? Center(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [

@@ -31,6 +31,7 @@ abstract class PlatformBridge {
   Future<void> startCountdown({
     required int delaySeconds,
     required bool muteCues,
+    required bool cameraWarningBeep,
     required bool isDemo,
     required String modeLabel,
   });
@@ -38,6 +39,7 @@ abstract class PlatformBridge {
 
   Future<int?> startLivePreview();
   Future<void> stopLivePreview({bool sendCameraStop = true});
+  Future<Map<String, dynamic>> getPreviewDiagnostics();
 }
 
 /// Android 10+ (API 29+) implementation backed by Kotlin MethodChannel & EventChannel.
@@ -132,12 +134,14 @@ class AndroidPlatformBridge implements PlatformBridge {
   Future<void> startCountdown({
     required int delaySeconds,
     required bool muteCues,
+    required bool cameraWarningBeep,
     required bool isDemo,
     required String modeLabel,
   }) async {
     await _method.invokeMethod<void>('startCountdown', {
       'delaySeconds': delaySeconds,
       'muteCues': muteCues,
+      'cameraWarningBeep': cameraWarningBeep,
       'isDemo': isDemo,
       'modeLabel': modeLabel,
     });
@@ -160,5 +164,12 @@ class AndroidPlatformBridge implements PlatformBridge {
       'stopLivePreview',
       {'sendCameraStop': sendCameraStop},
     );
+  }
+
+  @override
+  Future<Map<String, dynamic>> getPreviewDiagnostics() async {
+    final res = await _method.invokeMethod<Map<Object?, Object?>>('getPreviewDiagnostics');
+    if (res == null) return const {};
+    return res.map((k, v) => MapEntry(k.toString(), v));
   }
 }

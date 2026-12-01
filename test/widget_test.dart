@@ -15,6 +15,7 @@ class _FakePlatformBridge implements PlatformBridge {
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   bool countdownStarted = false;
   bool countdownCancelled = false;
+  bool lastCameraWarningBeep = false;
   bool livePreviewStarted = false;
   bool livePreviewStopped = false;
   bool failForegroundService = false;
@@ -62,6 +63,7 @@ class _FakePlatformBridge implements PlatformBridge {
   Future<void> startCountdown({
     required int delaySeconds,
     required bool muteCues,
+    required bool cameraWarningBeep,
     required bool isDemo,
     required String modeLabel,
   }) async {
@@ -69,6 +71,7 @@ class _FakePlatformBridge implements PlatformBridge {
       throw PlatformException(code: 'FGS_ERROR', message: 'Battery restricted');
     }
     countdownStarted = true;
+    lastCameraWarningBeep = cameraWarningBeep;
     _events.add({'type': 'countdown_tick', 'remainingSeconds': delaySeconds});
   }
 
@@ -90,6 +93,12 @@ class _FakePlatformBridge implements PlatformBridge {
     livePreviewStopped = true;
     _events.add({'type': 'preview_state', 'state': 'stopped'});
   }
+
+  @override
+  Future<Map<String, dynamic>> getPreviewDiagnostics() async => {
+        'socketBound': true,
+        'packetsReceived': 120,
+      };
 
   void fireCountdown() {
     _events.add({'type': 'countdown_fired', 'demo': true});
@@ -201,20 +210,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('1080p'), findsOneWidget);
 
-      // Tap Delay tile -> opens Delayed Start selection box -> pick 3s
+      // Tap Delay tile -> opens Delayed Start selection box -> enable Camera Warning Beeps & pick 3s
       await tester.tap(find.byKey(const Key('tile_delay')));
       await tester.pumpAndSettle();
       expect(find.text('Delayed Start'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('camera_warning_beep_switch')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('3s'));
       await tester.pumpAndSettle();
 
       // Shutter button reflects armed delay
       expect(find.text('START IN 3s'), findsOneWidget);
 
-      // Tap shutter -> foreground countdown service starts
+      // Tap shutter -> foreground countdown service starts with cameraWarningBeep=true
       await tester.tap(find.byKey(const Key('primary_shutter_button')));
       await tester.pump();
       expect(bridge.countdownStarted, isTrue);
+      expect(bridge.lastCameraWarningBeep, isTrue);
       expect(find.textContaining('CANCEL'), findsOneWidget);
 
       // Switch to MEDIA tab while counting down -> persistent Cancel banner visible

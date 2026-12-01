@@ -41,10 +41,13 @@ class Hero5Controller extends ChangeNotifier {
 
   bool _previewEnabled = true;
   bool _wasRecordingLastPoll = false;
+  bool _pausePolling = false;
+  bool _fallbackLocateActive = false;
 
   // App-level preferences
   ThemeMode _themeMode = ThemeMode.dark;
   bool _muteCountdownCues = false;
+  bool _cameraWarningBeep = false;
   RememberedCamera? _rememberedCamera;
   final Set<String> _savedMediaIds = {};
 
@@ -70,6 +73,7 @@ class Hero5Controller extends ChangeNotifier {
   // Media Gallery & Downloads
   List<MediaGroup> _mediaGroups = const [];
   bool _isLoadingMedia = false;
+  String? _mediaError;
   MediaFilter _mediaFilter = MediaFilter.all;
   bool _selectMode = false;
   final Set<String> _selectedGroupIds = {};
@@ -83,6 +87,7 @@ class Hero5Controller extends ChangeNotifier {
   // Getters
   ThemeMode get themeMode => _themeMode;
   bool get muteCountdownCues => _muteCountdownCues;
+  bool get cameraWarningBeep => _cameraWarningBeep;
   RememberedCamera? get rememberedCamera => _rememberedCamera;
   bool get isDemoMode => _client?.isDemo ?? false;
 
@@ -120,6 +125,7 @@ class Hero5Controller extends ChangeNotifier {
 
   List<MediaGroup> get mediaGroups => _mediaGroups;
   bool get isLoadingMedia => _isLoadingMedia;
+  String? get mediaError => _mediaError;
   MediaFilter get mediaFilter => _mediaFilter;
   bool get selectMode => _selectMode;
   Set<String> get selectedGroupIds => Set.unmodifiable(_selectedGroupIds);
@@ -148,6 +154,7 @@ class Hero5Controller extends ChangeNotifier {
   Future<void> initialize() async {
     _themeMode = await _storage.loadThemeMode();
     _muteCountdownCues = await _storage.loadMuteCountdownCues();
+    _cameraWarningBeep = await _storage.loadCameraWarningBeep();
     _rememberedCamera = await _storage.loadRememberedCamera();
     _savedMediaIds
       ..clear()
@@ -188,15 +195,22 @@ class Hero5Controller extends ChangeNotifier {
     if (_activeTabIndex == index) return;
     _activeTabIndex = index;
     if (index == 1) {
-      // Pause live preview while browsing Media to free HERO5 Wi-Fi bandwidth
-      unawaited(previewStream.stopPreview(sendCameraStop: true));
-      if (isConnected && _mediaGroups.isEmpty) {
-        refreshMedia();
-      }
+      // Stop live preview first, give HERO5 a short beat to free Wi-Fi/HTTP, then load Media
+      unawaited(_enterMediaTab());
     } else if (index == 0 && isConnected && _previewEnabled) {
       unawaited(previewStream.startPreview(isDemo: isDemoMode));
     }
     notifyListeners();
+  }
+
+  Future<void> _enterMediaTab() async {
+    await previewStream.stopPreview(sendCameraStop: true);
+    if (!isDemoMode) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+    }
+    if (_activeTabIndex == 1 && isConnected && (_mediaGroups.isEmpty || _mediaError != null)) {
+      await refreshMedia();
+    }
   }
 
   Future<void> toggleLivePreview() async {
@@ -229,6 +243,12 @@ class Hero5Controller extends ChangeNotifier {
   Future<void> setMuteCountdownCues(bool mute) async {
     _muteCountdownCues = mute;
     await _storage.saveMuteCountdownCues(mute);
+    notifyListeners();
+  }
+
+  Future<void> setCameraWarningBeep(bool enabled) async {
+    _cameraWarningBeep = enabled;
+    await _storage.saveCameraWarningBeep(enabled);
     notifyListeners();
   }
 
@@ -368,12 +388,12 @@ class Hero5Controller extends ChangeNotifier {
       _consecutivePollFailures = 0;
       _activeTabIndex = 0;
       _wasRecordingLastPoll = status.isRecording;
+      _mediaError = null;
       _startPolling();
       notifyListeners();
       if (_previewEnabled) {
         unawaited(previewStream.startPreview(isDemo: false));
       }
-      unawaited(refreshMedia());
     } catch (_) {
       client.dispose();
       rethrow;
@@ -436,6 +456,7 @@ class Hero5Controller extends ChangeNotifier {
     _connectionStepMessage = '';
     _status = const CameraStatus();
     _mediaGroups = const [];
+    _mediaError = null;
     _selectMode = false;
     _selectedGroupIds.clear();
     _armedDelaySeconds = 0;
@@ -454,7 +475,7 @@ class Hero5Controller extends ChangeNotifier {
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
       final client = _client;
-      if (client == null || _connectionPhase != ConnectionPhase.connected) return;
+      if (client == null || _connectionPhase != ConnectionPhase.connected || _pausePolling) return;
       try {
         final next = await client.fetchStatus();
         _consecutivePollFailures = 0;
@@ -570,6 +591,7 @@ class Hero5Controller extends ChangeNotifier {
         await _bridge.startCountdown(
           delaySeconds: totalSeconds,
           muteCues: _muteCountdownCues,
+          cameraWarningBeep: _cameraWarningBeep,
           isDemo: client.isDemo,
           modeLabel: _status.subMode.label,
         );
@@ -610,13 +632,29 @@ class Hero5Controller extends ChangeNotifier {
 
   void _startFallbackCountdown(int totalSeconds) {
     _fallbackCountdownTimer?.cancel();
+    final useCameraBeep = _cameraWarningBeep && totalSeconds >= 3 && !isDemoMode;
+    _fallbackLocateActive = false;
+
     _fallbackCountdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) async {
       _countdownRemainingSeconds -= 1;
       if (_countdownRemainingSeconds > 0) {
+        if (useCameraBeep) {
+          if (_countdownRemainingSeconds == 2 && !_fallbackLocateActive) {
+            _fallbackLocateActive = true;
+            unawaited(_client?.setLocate(true).catchError((_) {}));
+          } else if (_countdownRemainingSeconds == 1 && _fallbackLocateActive) {
+            _fallbackLocateActive = false;
+            unawaited(_client?.setLocate(false).catchError((_) {}));
+          }
+        }
         notifyListeners();
       } else {
         timer.cancel();
         _fallbackCountdownTimer = null;
+        if (_fallbackLocateActive) {
+          _fallbackLocateActive = false;
+          unawaited(_client?.setLocate(false).catchError((_) {}));
+        }
         _isCountingDown = false;
         _countdownRemainingSeconds = 0;
         // Auto-reset Delay to Off after triggering (per spec!)
@@ -630,6 +668,10 @@ class Hero5Controller extends ChangeNotifier {
   Future<void> cancelCountdown() async {
     _fallbackCountdownTimer?.cancel();
     _fallbackCountdownTimer = null;
+    if (_fallbackLocateActive) {
+      _fallbackLocateActive = false;
+      unawaited(_client?.setLocate(false).catchError((_) {}));
+    }
     _isCountingDown = false;
     _countdownRemainingSeconds = 0;
     notifyListeners();
@@ -703,14 +745,34 @@ class Hero5Controller extends ChangeNotifier {
     final client = _client;
     if (client == null || !isConnected) return;
     _isLoadingMedia = true;
+    _mediaError = null;
+    _pausePolling = true;
     notifyListeners();
     try {
       _mediaGroups = await client.fetchMediaList();
+      _mediaError = null;
     } catch (e) {
-      _emitNotice('Could not load SD media: ${_cleanError(e)}');
+      _mediaError = _cleanError(e);
     } finally {
+      _pausePolling = false;
       _isLoadingMedia = false;
       notifyListeners();
+    }
+  }
+
+  Future<({List<DiagnosticProbeResult> httpProbes, Map<String, dynamic> previewStats})>
+      runCameraDiagnostics() async {
+    final client = _client;
+    _pausePolling = true;
+    try {
+      final probes = client != null ? await client.runDiagnostics() : <DiagnosticProbeResult>[];
+      Map<String, dynamic> previewStats = const {};
+      try {
+        previewStats = await _bridge.getPreviewDiagnostics();
+      } catch (_) {}
+      return (httpProbes: probes, previewStats: previewStats);
+    } finally {
+      _pausePolling = false;
     }
   }
 

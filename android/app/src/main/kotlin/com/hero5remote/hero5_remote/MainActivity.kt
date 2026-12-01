@@ -114,6 +114,10 @@ class MainActivity : FlutterActivity() {
                 result.success(true)
             }
 
+            "getPreviewDiagnostics" -> {
+                result.success(PreviewDiagnostics.snapshot())
+            }
+
             "enqueueDownload" -> {
                 val id = call.argument<String>("id") ?: ""
                 val url = call.argument<String>("url") ?: ""
@@ -151,6 +155,7 @@ class MainActivity : FlutterActivity() {
             "startCountdown" -> {
                 val delaySeconds = call.argument<Int>("delaySeconds") ?: 5
                 val muteCues = call.argument<Boolean>("muteCues") ?: false
+                val cameraWarningBeep = call.argument<Boolean>("cameraWarningBeep") ?: false
                 val isDemo = call.argument<Boolean>("isDemo") ?: false
                 val modeLabel = call.argument<String>("modeLabel") ?: "Capture"
 
@@ -158,6 +163,7 @@ class MainActivity : FlutterActivity() {
                     action = Hero5ForegroundService.ACTION_START_COUNTDOWN
                     putExtra(Hero5ForegroundService.EXTRA_DELAY_SECONDS, delaySeconds)
                     putExtra(Hero5ForegroundService.EXTRA_MUTE_CUES, muteCues)
+                    putExtra(Hero5ForegroundService.EXTRA_CAMERA_WARNING_BEEP, cameraWarningBeep)
                     putExtra(Hero5ForegroundService.EXTRA_IS_DEMO, isDemo)
                     putExtra(Hero5ForegroundService.EXTRA_MODE_LABEL, modeLabel)
                 }

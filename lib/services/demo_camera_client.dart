@@ -219,6 +219,28 @@ class DemoCameraClient implements CameraClient {
   }
 
   @override
+  Future<List<DiagnosticProbeResult>> runDiagnostics() async {
+    return const [
+      DiagnosticProbeResult(
+        label: 'Control Status (:80)',
+        url: 'http://10.5.5.9/gp/gpControl/status',
+        ok: true,
+        summary: 'Simulated OK (Demo Mode)',
+        latencyMs: 12,
+        snippet: '{"status":{"8":0,"70":78}}',
+      ),
+      DiagnosticProbeResult(
+        label: 'Media List (:80)',
+        url: 'http://10.5.5.9/gp/gpMediaList',
+        ok: true,
+        summary: 'Simulated OK (6 demo groups)',
+        latencyMs: 18,
+        snippet: '{"media":[{"d":"100GOPRO","fs":[...]}]}',
+      ),
+    ];
+  }
+
+  @override
   void dispose() {}
 
   List<MediaGroup> _buildSampleMedia() {

@@ -8,6 +8,7 @@ class StorageService {
   static const _kSavedMediaIds = 'saved_media_ids_v1';
   static const _kThemeMode = 'theme_mode_v1';
   static const _kMuteCountdownCues = 'mute_countdown_cues_v1';
+  static const _kCameraWarningBeep = 'camera_warning_beep_v1';
 
   SharedPreferences? _prefs;
 
@@ -76,5 +77,15 @@ class StorageService {
   Future<void> saveMuteCountdownCues(bool mute) async {
     final prefs = await _ensurePrefs();
     await prefs.setBool(_kMuteCountdownCues, mute);
+  }
+
+  Future<bool> loadCameraWarningBeep() async {
+    final prefs = await _ensurePrefs();
+    return prefs.getBool(_kCameraWarningBeep) ?? false;
+  }
+
+  Future<void> saveCameraWarningBeep(bool enabled) async {
+    final prefs = await _ensurePrefs();
+    await prefs.setBool(_kCameraWarningBeep, enabled);
   }
 }

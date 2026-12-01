@@ -93,36 +93,79 @@ class Hero5HttpClient implements CameraClient {
 
   @override
   Future<List<MediaGroup>> fetchMediaList() async {
-    try {
-      final res = await _get(
-        '$_resolvedMediaOrigin/gp/gpMediaList',
-        timeout: _mediaListTimeout,
-      );
-      final json = jsonDecode(res.body) as Map<String, dynamic>;
-      return MediaGroup.parseGpMediaList(json, baseOrigin: _resolvedMediaOrigin);
-    } catch (primaryErr) {
-      // Fallback probe in case a firmware build serves media on :8080 instead of :80
-      final altOrigin = _resolvedMediaOrigin == _primaryMediaOrigin
-          ? _fallbackMediaOrigin
-          : _primaryMediaOrigin;
+    final origins = _resolvedMediaOrigin == _primaryMediaOrigin
+        ? const [_primaryMediaOrigin, _fallbackMediaOrigin]
+        : const [_fallbackMediaOrigin, _primaryMediaOrigin];
+
+    final errors = <String>[];
+    for (final origin in origins) {
+      final url = '$origin/gp/gpMediaList';
       try {
-        final res = await _get(
-          '$altOrigin/gp/gpMediaList',
-          timeout: const Duration(seconds: 8),
-        );
-        _resolvedMediaOrigin = altOrigin;
-        final json = jsonDecode(res.body) as Map<String, dynamic>;
-        return MediaGroup.parseGpMediaList(json, baseOrigin: _resolvedMediaOrigin);
-      } catch (_) {
-        throw primaryErr;
+        final res = await _get(url, timeout: _mediaListTimeout);
+        final decoded = jsonDecode(res.body);
+        if (decoded is! Map<String, dynamic> || !decoded.containsKey('media')) {
+          final preview = res.body.length > 80 ? res.body.substring(0, 80) : res.body;
+          errors.add('$origin → HTTP ${res.statusCode} missing "media" key ($preview)');
+          continue;
+        }
+        _resolvedMediaOrigin = origin;
+        return MediaGroup.parseGpMediaList(decoded, baseOrigin: origin);
+      } catch (e) {
+        errors.add('$origin → ${e.toString().replaceFirst('Exception: ', '')}');
       }
     }
+
+    throw Exception(errors.join(' | '));
   }
 
   @override
   Future<void> deleteFile(MediaFile file) async {
     final encodedPath = Uri.encodeQueryComponent(file.relativePath);
     await _get('$_controlBase/command/storage/delete?p=$encodedPath');
+  }
+
+  @override
+  Future<List<DiagnosticProbeResult>> runDiagnostics() async {
+    final targets = [
+      ('Control Status (:80)', '$_controlBase/status'),
+      ('Media List (:80)', '$_primaryMediaOrigin/gp/gpMediaList'),
+      ('Media List (:8080)', '$_fallbackMediaOrigin/gp/gpMediaList'),
+    ];
+    final results = <DiagnosticProbeResult>[];
+    for (final (label, url) in targets) {
+      final sw = Stopwatch()..start();
+      try {
+        final res = await _http.get(Uri.parse(url)).timeout(const Duration(seconds: 8));
+        sw.stop();
+        final compactBody = res.body.replaceAll(RegExp(r'\s+'), ' ').trim();
+        final snippet = compactBody.length > 180
+            ? '${compactBody.substring(0, 180)}…'
+            : compactBody;
+        final ok = res.statusCode >= 200 && res.statusCode < 300;
+        results.add(
+          DiagnosticProbeResult(
+            label: label,
+            url: url,
+            ok: ok,
+            summary: 'HTTP ${res.statusCode} (${res.bodyBytes.length} B)',
+            latencyMs: sw.elapsedMilliseconds,
+            snippet: snippet,
+          ),
+        );
+      } catch (e) {
+        sw.stop();
+        results.add(
+          DiagnosticProbeResult(
+            label: label,
+            url: url,
+            ok: false,
+            summary: e.toString().replaceFirst('Exception: ', ''),
+            latencyMs: sw.elapsedMilliseconds,
+          ),
+        );
+      }
+    }
+    return results;
   }
 
   @override
